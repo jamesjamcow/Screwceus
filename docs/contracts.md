@@ -102,7 +102,7 @@ CommandResult = {"capture_id", "status": "applied"|"undone"|"noop", "summary": "
 | `POST /v1/commands` `CommandIn` | `CommandResult` (see below) |
 | `POST /v1/captures/{capture_id}/undo` | `CommandResult`. Undoes that capture. Idempotent. |
 | `POST /v1/reconcile` `ReconcileIn` | `{"bodies": [BodyOut], "marked_missing": [anchor], "revived": [anchor]}` |
-| `POST /v1/bodies/copy` `{"document": DocumentRef, "from_anchor", "to": BodyIn}` | `BodyOut`. Copies the source's lines, basis included, onto a new tracked body. `409` if `to.anchor` is already tracked. |
+| `POST /v1/bodies/copy` `{"document": DocumentRef, "from_anchor", "to": BodyIn}` | `BodyOut`. Copies the source's lines, basis included, onto a new tracked body with status `missing`; the next reconcile that sees `to.anchor` in CAD makes it `live`, so a copy whose tag never lands never counts. `409` if `to.anchor` is already tracked. |
 | `POST /v1/bodies/{anchor}/retire` / `/restore` | `BodyOut` (status `retired` / `live`) |
 | `GET /v1/projects` | `[ProjectOut]` |
 | `GET /v1/projects/{id}/bom` | `{"project": ProjectOut, "lines": [BomLine]}` |
@@ -217,7 +217,7 @@ The daemon runs the bridge `scan`, then sends one body per anchor to `/v1/reconc
 - Actions: `copy` (copy from the tracked body under a fresh anchor, then tag the body with it) and `dismiss`.
 - At most 5 of these are shown.
 
-**Copy order.** `copy` creates the backend row first and tags the body second. A tag that fails after the row exists leaves a row with no body; the next complete scan marks it `missing` and offers to relink it to the same body. The reverse order would leave a tagged body with no row, which no issue can recover.
+**Copy order.** `copy` creates the backend row first and tags the body second. The row starts `missing`, so a tag that fails after the row exists leaves an inert row that never counts toward totals. The reverse order would leave a tagged body with no row, which no issue can recover.
 
 **Relink guard.** `relink` runs only against a fresh, complete scan of the same document in which the old anchor is absent and the candidate is still untagged.
 

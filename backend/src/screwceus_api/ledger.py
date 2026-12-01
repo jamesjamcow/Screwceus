@@ -226,7 +226,7 @@ def copy_body(session: Session, ctx: Context, req: CopyIn) -> BodyOut:
         project, _ = _resolve_project(session, ctx, req.document)
         body = TrackedBody(organization_id=ctx.organization_id, project_id=project.id,
                            cad_system=req.document.cad_system, document_id=req.document.document_id,
-                           anchor=req.to.anchor, status="live", created_at=now)
+                           anchor=req.to.anchor, status="missing", created_at=now)  # live once CAD shows it
         _apply_facts(body, req.to, now)
         session.add(body)
         session.flush()

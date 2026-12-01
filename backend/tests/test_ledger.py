@@ -290,7 +290,7 @@ def test_copy_body(client, headers):
     response = client.post("/v1/bodies/copy", json=payload, headers=headers)
     assert response.status_code == 200, response.text
     copied = response.json()
-    assert copied["anchor"] == "dst" and copied["status"] == "live"
+    assert copied["anchor"] == "dst" and copied["status"] == "missing"  # until a reconcile sees it in CAD
     assert {line["spec_key"]: line["quantity"] for line in copied["lines"]} == {M3X12_KEY: 3, M3_NUT_KEY: 3}
     assert all(line["basis_holes"] == HOLES for line in copied["lines"])
 

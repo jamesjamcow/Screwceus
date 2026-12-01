@@ -312,7 +312,11 @@ class Core:
         retry that applies it twice. The overlay polls, so the background refresh shows up within ~2 s.
         """
         self._kick_refresh()
-        return await self.context(cached=True)
+        self._check_account()
+        state = self._docs.get(self._active_key) if self._active_key else None
+        if state and state.context:
+            return await self.context(cached=True)
+        return OverlayContext(service=Service(pending_writes=self.outbox.pending_count(), backend=self._status_now()))
 
     def _account(self) -> str:
         token = self.tokens.get() or ""
@@ -526,6 +530,9 @@ class Core:
                 facts = next((b for b in bodies if b.token == choice.token), None)
                 if facts is None:
                     return await self._fail("That body is gone; refresh and try again")
+                expected = None if issue.kind == "similar" else issue.anchor
+                if choice.action in ("copy", "fresh") and facts.anchor != expected:
+                    return await self._fail("That body's fastener list changed; refresh and try again")
             try:
                 message = await self._run_action(doc, issue.anchor, choice.action, facts)
             except FusionUnavailable as exc:

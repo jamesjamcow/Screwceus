@@ -406,3 +406,16 @@ async def test_sign_in_change_drops_cached_ledger(make_core):
     tokens.set("scw_pat_b")  # e.g. `screwceus-local login` in another process
     await core.context(cached=True)
     assert len(bridge.calls) > calls  # A's cached ledger was dropped and rebuilt
+
+
+async def test_stale_similar_copy_refused_after_body_was_tracked(make_core):
+    bridge = FakeBridge([facts("t1", "a1"), facts("u1", name="Body5")])
+    backend = FakeBackend([tracked("a1", [line(M3X12, 4)])])
+    core = make_core(bridge, backend)
+    [similar] = (await core.context()).issues
+    bridge.selected = ["u1"]
+    assert (await core.commit("add 2 m3x12", None)).ok  # u1 gets its own anchor and lines
+    own_anchor = bridge.bodies["u1"].anchor
+    result = await core.issue(similar.id, "copy", "u1")  # from the overlay's stale issue list
+    assert not result.ok and "changed" in result.message
+    assert bridge.bodies["u1"].anchor == own_anchor and backend.copies == []

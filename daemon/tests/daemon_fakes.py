@@ -145,7 +145,7 @@ class FakeBackend:
         self.copies.append({"from_anchor": from_anchor, "to": to})
         source = self.bodies[from_anchor]
         row = BodyOut(anchor=to["anchor"], name=to["name"], component_name=to["component_name"],
-                      fingerprint=to["fingerprint"], lines=source.lines)
+                      fingerprint=to["fingerprint"], lines=source.lines, status="missing")  # like the API
         self.bodies[row.anchor] = row
         return row
 
