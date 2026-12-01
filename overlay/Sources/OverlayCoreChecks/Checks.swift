@@ -372,6 +372,8 @@ struct OverlayCoreChecks {
                                         askingClaude: false, committing: false)
             t.equal(warn?.tone, .warning)
             t.equal(warn?.title, "+3 M3×12 screw")
+            t.equal(warn?.hints, [KeyHint("↩", "add"), KeyHint("⇥", "did you mean M3×10?")])
+            t.equal(warn?.hint, "↩ add · ⇥ did you mean M3×10?")
             let err = PreviewChip.make(state: CommandFieldState(text: "f", preview: bad, previewText: "f"),
                                        askingClaude: false, committing: false)
             t.equal(err?.tone, .error)
@@ -386,6 +388,15 @@ struct OverlayCoreChecks {
                     "×3 per body · 2 instances = 6")
             t.equal(OverlayFormat.quantity(BodyLine(specKey: "k", label: "M3×12 screw", quantity: 3,
                                                     instanceCount: 1, total: 3)), "×3")
+            let ctx = try decode(OverlayContext.self, Fixtures.fullContext)
+            let selected = ctx.selection.body
+            t.equal(OverlayFormat.resultMessage("Left motor bracket: +3 M3×12 screw", selected: selected), "+3 M3×12 screw")
+            t.equal(OverlayFormat.resultMessage("Bracket: +3 M3×12 screw", selected: selected), "Bracket: +3 M3×12 screw")
+            t.equal(OverlayFormat.resultMessage("Left motor bracket: +3 M3×12 screw", selected: nil),
+                    "Left motor bracket: +3 M3×12 screw")
+            t.equal(OverlayFormat.shortSuggestion("did you mean M3×10?"), "M3×10?")
+            t.equal(OverlayFormat.shortSuggestion("Did you mean M4?"), "M4?")
+            t.equal(OverlayFormat.shortSuggestion("M3×10"), "M3×10")
             t.equal(OverlayFormat.pendingWrites(1), "1 pending write")
             t.equal(OverlayFormat.pendingWrites(3), "3 pending writes")
         }

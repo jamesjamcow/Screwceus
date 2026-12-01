@@ -7,7 +7,7 @@ import OverlayCore
 @MainActor
 @Observable
 final class OverlayModel {
-    enum Connection: Equatable {
+    enum Connection: Hashable {
         case unknown
         case connected
         /// Daemon not reachable or no daemon.key yet.
@@ -321,7 +321,7 @@ final class OverlayModel {
     private func apply(result: ActionResult, stamp: Int, canUndo: Bool) {
         if let ctx = result.context { apply(context: ctx, stamp: stamp) }
         var message = result.message.isEmpty ? (result.ok ? "Done" : "Failed") : result.message
-        if result.pending { message += " (queued — will sync when online)" }
+        if result.pending { message += " · queued" }
         show(Toast(message: message, ok: result.ok, pending: result.pending, canUndo: canUndo))
     }
 

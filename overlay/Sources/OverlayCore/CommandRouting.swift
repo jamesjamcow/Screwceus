@@ -112,20 +112,36 @@ public enum KeyCommandRouter {
 // MARK: - Chip
 
 /// What the chip under the command field shows. Derived purely from state.
+/// A key and what pressing it does, drawn as a keycap ("↩ add").
+public struct KeyHint: Sendable, Hashable {
+    public var key: String
+    public var label: String
+
+    public init(_ key: String, _ label: String) {
+        self.key = key
+        self.label = label
+    }
+}
+
 public struct PreviewChip: Sendable, Hashable {
     public enum Tone: Sendable, Hashable { case neutral, ok, warning, error, working }
 
     public var tone: Tone
     public var title: String
     public var details: [String]
-    /// Keyboard hint, e.g. "↩ add" or "⇥ use suggestion".
-    public var hint: String?
+    /// Keyboard hints, e.g. [↩ add, ⇥ did you mean M3×12?].
+    public var hints: [KeyHint]
 
-    public init(tone: Tone, title: String, details: [String] = [], hint: String? = nil) {
+    /// The hints as one line, e.g. "↩ add · ⇥ use suggestion".
+    public var hint: String? {
+        hints.isEmpty ? nil : hints.map { "\($0.key) \($0.label)" }.joined(separator: " · ")
+    }
+
+    public init(tone: Tone, title: String, details: [String] = [], hints: [KeyHint] = []) {
         self.tone = tone
         self.title = title
         self.details = details
-        self.hint = hint
+        self.hints = hints
     }
 
     /// Returns nil when there is nothing to show (empty field, no preview yet).
@@ -135,30 +151,28 @@ public struct PreviewChip: Sendable, Hashable {
         if committing { return PreviewChip(tone: .working, title: "Saving…") }
 
         if let pending = state.currentPending {
-            let who = pending.origin == .claude ? "Claude" : "Suggestion"
+            let who = pending.origin == .claude ? "From Claude" : "Suggestion"
             return PreviewChip(tone: .ok, title: pending.summary ?? "Ready",
-                               details: ["\(who) — press Enter to commit"], hint: "↩ commit")
+                               details: [who], hints: [KeyHint("↩", "commit")])
         }
         guard let preview = state.currentPreview else { return nil }
 
         let warnings = preview.warnings.map(\.message)
         if preview.ok {
-            var hint = "↩ add"
-            if let suggestion = preview.suggestion { hint += " · ⇥ \(suggestion.label)" }
+            var hints = [KeyHint("↩", "add")]
+            if let suggestion = preview.suggestion { hints.append(KeyHint("⇥", suggestion.label)) }
             return PreviewChip(tone: warnings.isEmpty ? .ok : .warning,
-                               title: preview.summary ?? "Ready", details: warnings, hint: hint)
+                               title: preview.summary ?? "Ready", details: warnings, hints: hints)
         }
 
-        var details = warnings
-        var hint: String? = nil
+        var hints: [KeyHint] = []
         if let suggestion = preview.suggestion {
-            details.append(suggestion.label)
-            hint = "⇥ use suggestion"
+            hints.append(KeyHint("⇥", suggestion.label))
         } else if preview.canAskClaude {
-            hint = "↩ ask Claude"
+            hints.append(KeyHint("↩", "ask Claude"))
         }
         return PreviewChip(tone: .error, title: preview.error ?? "Didn't understand that",
-                           details: details, hint: hint)
+                           details: warnings, hints: hints)
     }
 }
 
@@ -178,6 +192,24 @@ public enum OverlayFormat {
         let component = body.componentName.trimmingCharacters(in: .whitespaces)
         if component.isEmpty || component == body.name { return body.name }
         return "\(component) — \(body.name)"
+    }
+
+    /// "Left motor bracket: +3 M3×12 screw" → "+3 M3×12 screw" when the prefix
+    /// names the selected body, which the overlay already shows.
+    public static func resultMessage(_ message: String, selected: SelectedBody?) -> String {
+        guard let selected, let colon = message.range(of: ": ") else { return message }
+        let prefix = String(message[..<colon.lowerBound])
+        let names = [selected.componentName, selected.name, bodyTitle(selected)]
+        guard names.contains(prefix) else { return message }
+        let rest = message[colon.upperBound...]
+        return rest.isEmpty ? message : String(rest)
+    }
+
+    /// "did you mean M3×12?" → "M3×12?". Other labels pass through unchanged.
+    public static func shortSuggestion(_ label: String) -> String {
+        let prefix = "did you mean "
+        guard label.lowercased().hasPrefix(prefix) else { return label }
+        return String(label.dropFirst(prefix.count))
     }
 
     public static func pendingWrites(_ count: Int) -> String {

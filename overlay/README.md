@@ -55,15 +55,12 @@ Menu-bar menu: **Show Overlay**, **Connect Account…** (opens the browser sign-
 | ⌘Z | With an empty field: undo the last change (`POST /overlay/undo`). With text in the field: undo typing. |
 | ⌘B | Show or hide project totals |
 
-The panel shows:
-- the selected body, its status (live/untracked/missing/retired) and its document
-- service warnings: Fusion unavailable or busy, backend offline (changes queue), not connected (with a **Connect** button), pending writes, unsaved document
-- each fastener line, with a one-click drift fix
-- the command field and a live preview chip (green ok, amber warnings, red error)
-- the last result, with **Undo**
-- an expandable issue tray with action buttons, and project totals
+The panel is plain text on one surface (see [DESIGN.md](DESIGN.md)). From top to bottom it shows:
+- the command field, and under it one line: what the command will do (amber with a warning, wine on an error), or the last result with **Undo**
+- the selected body's name, and each fastener line with its total. A drift fix is an amber word such as **set to 2**. Hover over a line for its per-instance breakdown, or over the fix for the hole change behind it.
+- one faint footer line: service problems (**Fusion busy**, **Offline**, **Sign in**, **3 queued**, **Unsaved**; hover over a word for details), **2 issues** and **Totals** (⌘B). Issues and totals expand below it.
 
-You can drag the panel by its header. It reopens where you left it.
+You can drag the panel from anywhere that isn't the text field or a link. It reopens where you left it. Esc or double-⌘ closes it.
 
 ## Developer knobs
 

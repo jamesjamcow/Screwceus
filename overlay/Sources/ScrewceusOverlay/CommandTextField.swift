@@ -17,8 +17,12 @@ struct CommandTextField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 15)
-        field.placeholderString = placeholder
+        field.font = Theme.Fonts.input
+        field.textColor = Theme.Palette.text
+        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
+            .font: Theme.Fonts.input,
+            .foregroundColor: Theme.Palette.tertiaryText,
+        ])
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.cell?.wraps = false
@@ -38,6 +42,7 @@ struct CommandTextField: NSViewRepresentable {
             Task { @MainActor in
                 field.window?.makeFirstResponder(field)
                 field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+                (field.currentEditor() as? NSTextView)?.insertionPointColor = Theme.Palette.caret
             }
         }
     }
@@ -56,7 +61,9 @@ struct CommandTextField: NSViewRepresentable {
         }
 
         func controlTextDidBeginEditing(_ notification: Notification) {
-            (notification.userInfo?["NSFieldEditor"] as? NSTextView)?.allowsUndo = true
+            guard let editor = notification.userInfo?["NSFieldEditor"] as? NSTextView else { return }
+            editor.allowsUndo = true
+            editor.insertionPointColor = Theme.Palette.caret
         }
 
         func controlTextDidChange(_ notification: Notification) {
