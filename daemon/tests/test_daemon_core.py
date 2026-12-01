@@ -274,8 +274,8 @@ async def test_relink_tags_candidate_with_old_anchor(make_core):
     [issue] = ctx.issues
     result = await core.issue(issue.id, "relink", "cand")
     assert result.ok and bridge.bodies["cand"].anchor == "old"
-    assert backend.bodies["old"].status == "live"  # reconciled again: revived
-    assert result.context.issues == []
+    assert (await core.context()).issues == []  # the next context reconciles: revived
+    assert backend.bodies["old"].status == "live"
 
 
 async def test_missing_retire(make_core):
@@ -297,10 +297,11 @@ async def test_duplicate_copy_and_fresh(make_core, clock):
     assert new_anchor not in (None, "a1") and bridge.bodies["t1"].anchor == "a1"
     assert backend.copies == [{"from_anchor": "a1", "to": backend.copies[0]["to"]}]
     assert backend.copies[0]["to"]["anchor"] == new_anchor
-    assert result.context.issues == []
+    assert (await core.context()).issues == []
 
     bridge.bodies["t3"] = facts("t3", "a1", name="Body3")
     clock.now += 3.1  # past the reconcile throttle, so the new copy is scanned
+    await core.context()  # the overlay shows the new duplicate before James acts on it
     fresh = await core.issue("duplicate:a1", "fresh", "t3")
     assert fresh.ok and bridge.bodies["t3"].anchor not in (None, "a1") and len(backend.copies) == 1
 
@@ -312,9 +313,10 @@ async def test_similar_copy_and_dismiss(make_core):
     ctx = await core.context()
     first, second = ctx.issues
     assert (await core.issue(first.id, "copy", "u1")).ok
+    await core.context()  # pick up the new tag before acting on the next issue
     assert backend.copies[0]["from_anchor"] == "a1"
     dismissed = await core.issue(second.id, "dismiss", None)
-    assert dismissed.ok and second.id in core.dismissed and dismissed.context.issues == []
+    assert dismissed.ok and second.id in core.dismissed and (await core.context()).issues == []
 
 
 async def test_issue_errors(make_core):
@@ -379,3 +381,28 @@ async def test_poll_device_token():
             raise BackendError(400, "expired_token")
 
     assert await poll_device_token(Expired(), "dev", 2, 600, sleep=no_sleep) is None
+
+
+async def test_drift_fix_refused_after_selection_changes(make_core):
+    bridge = FakeBridge([facts("t1", "a1"), facts("t2", "a2", name="Body2")])
+    bridge.selected = ["t2"]
+    backend = FakeBackend([tracked("a1", [line(M3X12, 4)]), tracked("a2", [line(M3X12, 4)])])
+    core = make_core(bridge, backend)
+    set2 = {"op": "set", "items": [{"spec": {"kind": "screw", "thread": "M3", "length_mm": 12}, "quantity": 2}]}
+    result = await core.commit("set to 2", set2, expected_anchor="a1")  # fix was computed for a1
+    assert not result.ok and "selection changed" in result.message
+    assert backend.commands == []
+
+
+async def test_sign_in_change_drops_cached_ledger(make_core):
+    bridge = FakeBridge([facts("t1", "a1")])
+    bridge.selected = ["t1"]
+    tokens = FakeTokens("scw_pat_a")
+    core = make_core(bridge, FakeBackend([tracked("a1", [line(M3X12, 4)])]), tokens)
+    await core.context()  # cached under sign-in A
+    calls = len(bridge.calls)
+    await core.context(cached=True)
+    assert len(bridge.calls) == calls  # served from cache
+    tokens.set("scw_pat_b")  # e.g. `screwceus-local login` in another process
+    await core.context(cached=True)
+    assert len(bridge.calls) > calls  # A's cached ledger was dropped and rebuilt

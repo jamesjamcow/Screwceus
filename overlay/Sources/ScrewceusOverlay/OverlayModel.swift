@@ -212,13 +212,13 @@ final class OverlayModel {
 
     // MARK: Actions
 
-    func commit(text: String, intent: JSONValue, clearsField: Bool) {
+    func commit(text: String, intent: JSONValue, clearsField: Bool, anchor: String? = nil) {
         guard !committing else { return }
         committing = true
         let stamp = nextStamp()
         Task { [weak self, client] in
             do {
-                let result = try await client.commit(text: text, intent: intent)
+                let result = try await client.commit(text: text, intent: intent, anchor: anchor)
                 guard let self else { return }
                 self.apply(result: result, stamp: stamp, canUndo: result.ok)
                 if result.ok && clearsField && self.field.trimmedText == text { self.clearField() }
@@ -230,7 +230,8 @@ final class OverlayModel {
     }
 
     func applyDriftFix(_ fix: DriftFix) {
-        commit(text: fix.label, intent: fix.intent, clearsField: false)
+        // A drift fix is a quantity worked out for this body; refuse it if the selection has moved on.
+        commit(text: fix.label, intent: fix.intent, clearsField: false, anchor: context?.selection.body?.anchor)
     }
 
     func undo() {

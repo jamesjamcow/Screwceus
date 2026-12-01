@@ -63,6 +63,13 @@ class TokenStore:
         self._cached, self._loaded = None, True
 
     def _read(self) -> str | None:
+        # The file only exists when the last Keychain write failed, so it is newer than any Keychain item.
+        try:
+            from_file = (paths.home() / "token").read_text().strip()
+        except OSError:
+            from_file = ""
+        if from_file:
+            return from_file
         if self.use_keychain:
             result = subprocess.run(
                 ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],

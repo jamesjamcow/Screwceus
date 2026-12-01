@@ -125,6 +125,16 @@ def test_selection_is_capped_at_16(world):
     assert len(ff.op_selection({})["selected"]) == 16
 
 
+def test_selection_flags_an_anchor_carried_by_two_bodies(world):
+    plate, bracket = world["plate"], world["bracket"]
+    plate.attributes.add("screwceus", "anchor", A1)
+    sels = world["app"].userInterface.activeSelections
+    sels.append(fa.Selection(plate))
+    assert ff.op_selection({})["selected"][0]["anchor_shared"] is False
+    bracket.attributes.add("screwceus", "anchor", A1)  # a pasted copy carries its source's attribute
+    assert ff.op_selection({})["selected"][0]["anchor_shared"] is True
+
+
 def test_tag_adds_moves_and_refuses(world):
     plate, bracket = world["plate"], world["bracket"]
     first = ff.op_tag({"token": plate.entityToken, "anchor": A1})

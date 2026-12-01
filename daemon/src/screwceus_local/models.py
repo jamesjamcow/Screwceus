@@ -35,6 +35,7 @@ class BodyFacts(_In):
     component_id: str = ""
     instance_count: int = 1
     external: bool = False
+    anchor_shared: bool = False  # selection only: another live body carries the same anchor
     fingerprint: Fingerprint
 
     @property

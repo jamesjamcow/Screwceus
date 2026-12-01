@@ -369,10 +369,13 @@ public struct TextRequest: Encodable, Sendable {
 public struct CommitRequest: Encodable, Sendable {
     public var text: String
     public var intent: JSONValue
+    /// When set, the daemon refuses the commit unless the selected body still carries this anchor.
+    public var anchor: String?
 
-    public init(text: String, intent: JSONValue) {
+    public init(text: String, intent: JSONValue, anchor: String? = nil) {
         self.text = text
         self.intent = intent
+        self.anchor = anchor
     }
 }
 

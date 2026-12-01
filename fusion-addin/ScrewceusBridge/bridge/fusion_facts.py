@@ -343,7 +343,24 @@ def op_selection(_payload: dict) -> dict:
             selected.append(facts_for(body, index))
         except Exception:
             log.exception("could not read selected body")
+    if any(fact["anchor"] for fact in selected):
+        owners = _anchor_owner_counts(design)
+        for fact in selected:
+            fact["anchor_shared"] = bool(fact["anchor"]) and owners.get(fact["anchor"], 0) > 1
     return {"document": document, "selected": selected}
+
+
+def _anchor_owner_counts(design) -> dict[str, int]:
+    """How many live bodies carry each anchor value (a copy-pasted body carries its source's)."""
+    counts: dict[str, int] = {}
+    for attr in design.findAttributes(ATTRIBUTE_GROUP, ATTRIBUTE_NAME) or []:
+        try:
+            if attr.parent is None or adsk.fusion.BRepBody.cast(attr.parent) is None or not attr.value:
+                continue
+            counts[attr.value] = counts.get(attr.value, 0) + 1
+        except Exception:
+            log.exception("could not read an anchor attribute")
+    return counts
 
 
 def op_scan(_payload: dict) -> dict:

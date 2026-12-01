@@ -44,6 +44,7 @@ class TextIn(BaseModel):
 class CommitIn(BaseModel):
     text: str = ""
     intent: dict[str, Any] | None = None
+    anchor: str | None = None  # refuse unless the selected body still carries this anchor
 
 
 class IssueIn(BaseModel):
@@ -97,7 +98,7 @@ def create_app(core: Core, daemon_key: str) -> FastAPI:
 
     @app.post("/overlay/commit", response_model=ActionResult)
     async def commit(body: CommitIn) -> ActionResult:
-        return await core.commit(body.text, body.intent)
+        return await core.commit(body.text, body.intent, expected_anchor=body.anchor)
 
     @app.post("/overlay/undo", response_model=ActionResult)
     async def undo() -> ActionResult:

@@ -25,6 +25,7 @@ from screwceus_fasteners import (
     describe,
     fitting_hole_count,
     is_complete,
+    is_match,
     parse,
     resolve_quantities,
 )
@@ -157,6 +158,7 @@ class Core:
         self._active_key: str | None = None
         self._backend_status = "ok"
         self._hint = False
+        self._seen_account: str | None = None
         self._context_lock = asyncio.Lock()
         self._write_lock = asyncio.Lock()
         self._flush_lock = asyncio.Lock()
@@ -188,6 +190,7 @@ class Core:
     # ---- context ----
 
     async def context(self, cached: bool = False, reconcile: bool = True) -> OverlayContext:
+        self._check_account()
         if cached:
             state = self._docs.get(self._active_key) if self._active_key else None
             if state and state.context:
@@ -287,6 +290,30 @@ class Core:
         state.project, state.bodies = project, bodies
         state.bom = [BomTotal(spec_key=b["spec_key"], label=b["label"], total=b["total"]) for b in bom.get("lines", [])]
 
+    def _check_account(self) -> None:
+        """Cached bodies, issues and totals belong to one sign-in; drop them when it changes."""
+        account = self._account()
+        if self._seen_account is not None and account != self._seen_account:
+            self._docs.clear()
+            self._active_key = None
+            self.dismissed.clear()
+        self._seen_account = account
+
+    def _kick_refresh(self) -> None:
+        """Reconcile and refresh in the background; the caller doesn't wait for a full scan."""
+        self._hint = True
+        if self._refresh_task is None or self._refresh_task.done():
+            self._refresh_task = asyncio.ensure_future(self._background_refresh())
+
+    async def _result_context(self) -> OverlayContext:
+        """Context for an action result: the cached one, never waiting on a scan or the context lock.
+
+        The action already applied; a slow response here would make the overlay time out and invite a
+        retry that applies it twice. The overlay polls, so the background refresh shows up within ~2 s.
+        """
+        self._kick_refresh()
+        return await self.context(cached=True)
+
     def _account(self) -> str:
         token = self.tokens.get() or ""
         return hashlib.sha256(token.encode()).hexdigest()[:16]
@@ -325,7 +352,7 @@ class Core:
     async def _fail(self, message: str) -> ActionResult:
         return ActionResult(ok=False, message=message, context=await self.context(cached=True))
 
-    async def commit(self, text: str, intent: dict | None = None) -> ActionResult:
+    async def commit(self, text: str, intent: dict | None = None, expected_anchor: str | None = None) -> ActionResult:
         if intent is not None:
             try:
                 parsed = IntentAdapter.validate_python(intent)
@@ -339,6 +366,7 @@ class Core:
         if isinstance(parsed, UndoOp):
             return await self.undo()
 
+        self._check_account()
         async with self._write_lock:
             try:
                 selection = await self.bridge.selection()
@@ -355,14 +383,12 @@ class Core:
             if body.external:
                 return await self._fail("That body is in a referenced design")
 
-            state = self._docs.setdefault(doc_key(doc), DocState())
-            if body.anchor:
-                await self._maybe_reconcile(doc, state)
-                sharing = [b for b in (state.scan.bodies if state.scan else []) if b.anchor == body.anchor]
-                if len(sharing) > 1:
-                    return await self._fail(
-                        "Another body shares this fastener list. Choose Copy or Start empty under Issues first"
-                    )
+            if expected_anchor is not None and body.anchor != expected_anchor:
+                return await self._fail("The selection changed; select that body again")
+            if body.anchor_shared:
+                return await self._fail(
+                    "Another body shares this fastener list. Choose Copy or Start empty under Issues first"
+                )
 
             holes = list(body.fingerprint.holes)
             parsed = rebind_implicit_quantities(text, parsed, holes)
@@ -410,6 +436,7 @@ class Core:
 
     async def _send(self, doc: DocumentInfo, payload: dict, summary: str) -> ActionResult:
         """POST the command, or queue it when the API is unreachable. Queued commands keep their order."""
+        account = self._account()  # the sign-in this command was made under, even if it changes mid-request
         if self.outbox.pending_count():
             await self.flush_outbox()
         queue = self.outbox.pending_count() > 0
@@ -417,7 +444,7 @@ class Core:
         if not queue:
             try:
                 state = self._docs.setdefault(doc_key(doc), DocState())
-                if state.project is None:
+                if state.project is None and payload["intent"]["op"] != "undo":
                     state.project = await self.backend.resolve_document(doc_ref(doc))
                 result = await self.backend.command(payload)
                 self._backend_status = "ok"
@@ -430,15 +457,14 @@ class Core:
             except BackendError as exc:
                 return await self._fail(f"Screwceus rejected that: {exc.detail}")
         if queue:
-            self.outbox.add({**payload, ACCOUNT_KEY: self._account()})
+            self.outbox.add({**payload, ACCOUNT_KEY: account})
             message = f"{summary} (offline, will sync)"
-            return ActionResult(ok=True, message=message, pending=True, context=await self.context(reconcile=False))
+            return ActionResult(ok=True, message=message, pending=True, context=await self._result_context())
         if result.status == "noop":
             message = "Nothing to undo"
         else:
             message = result.summary or summary
-        # No full scan here: it can take seconds on a big design and the caller is waiting on a commit.
-        return ActionResult(ok=True, message=message, context=await self.context(reconcile=False))
+        return ActionResult(ok=True, message=message, context=await self._result_context())
 
     async def flush_outbox(self) -> int:
         """Retry queued commands in order with their original capture_id. Returns how many were sent."""
@@ -483,7 +509,7 @@ class Core:
 
     async def issue(self, issue_id: str, action: str, token: str | None = None) -> ActionResult:
         async with self._write_lock:
-            ctx = await self.context()
+            ctx = await self.context(cached=True)
             issue = next((i for i in ctx.issues if i.id == issue_id), None)
             if issue is None or ctx.document is None:
                 return await self._fail("That issue is no longer there")
@@ -518,8 +544,7 @@ class Core:
                 return await self._fail(exc.message)
             if choice.action == "dismiss":
                 self.dismissed.add(issue_id)
-            self._hint = True
-            return ActionResult(ok=True, message=message, context=await self.context())
+            return ActionResult(ok=True, message=message, context=await self._result_context())
 
     async def _run_action(self, doc: DocumentInfo, anchor: str | None, action: str, facts) -> str:
         if action == "dismiss":
@@ -534,7 +559,10 @@ class Core:
             if any(b.anchor == anchor for b in scan.bodies):
                 raise CoreError("The original body is back; nothing to relink", 409)
             candidate = next((b for b in scan.bodies if b.token == facts.token), None)
-            if candidate is None or candidate.anchor is not None:
+            state = self._docs.get(doc_key(doc))
+            row = next((b for b in (state.bodies if state else []) if b.anchor == anchor), None)
+            if (candidate is None or candidate.anchor is not None or row is None or row.fingerprint is None
+                    or not is_match(candidate.fingerprint, row.fingerprint)):
                 raise CoreError("That body changed; refresh and try again", 409)
             tagged = await self.bridge.tag(facts.token, anchor)
             return f"Relinked to {tagged.label}"
@@ -552,12 +580,8 @@ class Core:
     # ---- reads, login, hints ----
 
     async def bom(self) -> dict:
-        await self.context()  # reconcile first so deleted bodies don't count (throttled; never raises)
-        try:
-            doc = (await self.bridge.selection()).document
-        except FusionUnavailable:
-            state = self._docs.get(self._active_key) if self._active_key else None
-            doc = state.context.document if state and state.context else None
+        ctx = await self.context()  # reconcile first so deleted bodies don't count (throttled; never raises)
+        doc = ctx.document  # the document just reconciled, not a second selection read
         if doc is None or not doc.document_id:
             raise CoreError("Open a saved design in Fusion", 409)
         state = self._docs.setdefault(doc_key(doc), DocState())
@@ -590,20 +614,16 @@ class Core:
         )
         if token:
             self.tokens.set(token)
-            self._docs.clear()  # cached bodies, issues and totals belong to the previous sign-in
-            self._active_key = None
-            self.dismissed.clear()
+            self._check_account()
             self._backend_status = "ok"
             self._hint = True
             await self.flush_outbox()
 
     def hint(self, event: str) -> None:
         """From the add-in on save/activate: reconcile on the next context, and start one now."""
-        self._hint = True
         if event == "activated":
             self._active_key = None  # the cached context may belong to another document
-        if self._refresh_task is None or self._refresh_task.done():
-            self._refresh_task = asyncio.ensure_future(self._background_refresh())
+        self._kick_refresh()
 
     async def _background_refresh(self) -> None:
         try:

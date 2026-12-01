@@ -58,7 +58,14 @@ class FakeBridge:
         self.calls.append("selection")
         if self.error:
             raise self.error
-        return Selection(document=self.document, selected=[self.bodies[t] for t in self.selected])
+        owners: dict[str, int] = {}
+        for body in self.bodies.values():
+            if body.anchor:
+                owners[body.anchor] = owners.get(body.anchor, 0) + 1
+        selected = [self.bodies[t] for t in self.selected]
+        return Selection(document=self.document, selected=[  # like the add-in: flag shared anchors
+            b.model_copy(update={"anchor_shared": bool(b.anchor) and owners[b.anchor] > 1}) for b in selected
+        ])
 
     async def scan(self) -> Scan:
         self.calls.append("scan")

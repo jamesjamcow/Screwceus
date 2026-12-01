@@ -61,7 +61,7 @@ BodyFacts = {"token": "<BRepBody.entityToken>",   // transient handle for this s
 | Route | Response |
 |---|---|
 | `GET /v1/health` | `{"ok": true, "addin_version": "0.1.0"}` (no key needed) |
-| `GET /v1/selection` | `{"document": DocumentInfo\|null, "selected": [BodyFacts]}`. Each selected face, edge, body or occurrence becomes its solid bodies, deduped by body, at most 16. |
+| `GET /v1/selection` | `{"document": DocumentInfo\|null, "selected": [BodyFacts]}`. Each selected body also carries `anchor_shared: bool`, true when another live body in the design carries the same anchor (found with `findAttributes`, no scan). Each selected face, edge, body or occurrence becomes its solid bodies, deduped by body, at most 16. |
 | `GET /v1/scan` | `{"document": DocumentInfo\|null, "bodies": [BodyFacts], "complete": bool}`. Lists every solid body of every component definition in the active design once. `complete` is true only when the document is saved, `timeline_at_end` is true, and every body was read without error. |
 | `POST /v1/tag` `{"token", "anchor"}` | `{"ok": true, "body": BodyFacts}`. If another body in the design already carries that anchor, the anchor moves (the old body's attribute is removed). Errors: `404 {"error": "not_found"}`, `409 {"error": "external"}`, `409 {"error": "no_design"}`. |
 
@@ -183,6 +183,8 @@ Preview = {"ok": bool, "source": "grammar"|"claude"|null, "intent": Intent|null,
            "warnings": [{"code", "message"}], "suggestion": {"label": "did you mean M3×12?", "intent": Intent, "summary"}|null,
            "error": "didn't understand 'fancy'"|null, "can_ask_claude": bool}
 ActionResult = {"ok": bool, "message": "Left motor bracket: +3 M3×12 screw", "pending": bool, "context": OverlayContext}
+// ActionResult.context is the cached context: an action never waits on a scan, so a slow design can't time
+// out a write that already applied. A background refresh follows; the overlay's 2 s poll picks it up.
 ```
 
 | Route | Behavior |
@@ -191,7 +193,7 @@ ActionResult = {"ok": bool, "message": "Left motor bracket: +3 M3×12 screw", "p
 | `GET /overlay/context?cached=1` | `OverlayContext`. With `cached=1`, returns the last context for the active document instantly when one exists. Otherwise it reads the bridge, reconciles (throttled to once every 3 s, plus on hints) and queries the backend. When the backend is offline, it falls back to the last cached document state. |
 | `POST /overlay/preview` `{"text"}` | `Preview`. Grammar parse, then `resolve_quantities` and `check` against the selected body's holes. Never calls Claude, and is safe to call on every keystroke. |
 | `POST /overlay/ask-claude` `{"text"}` | `Preview` from `claude -p`, with source `claude`. Runs only when explicitly requested. |
-| `POST /overlay/commit` `{"text", "intent"}` | `ActionResult`. Re-reads the selection, which must be exactly one non-external body in a saved document, and refuses a body whose anchor another body shares (resolve the `duplicate` issue first). Quantities the text didn't state are recounted from the current body's holes. If the body has no anchor, the daemon mints a uuid4 and tags it through the bridge. Then it sends `POST /v1/commands` with a fresh `capture_id`. If the backend is unreachable, it queues the command in the outbox and returns `pending: true`. A queued command replays only under the sign-in that queued it. The returned context skips the full scan. |
+| `POST /overlay/commit` `{"text", "intent", "anchor"?}` | `ActionResult`. Re-reads the selection, which must be exactly one non-external body in a saved document. It refuses a body with `anchor_shared` (resolve the `duplicate` issue first), and, when `anchor` is given (drift fixes send it), a body that no longer carries that anchor. Quantities the text didn't state are recounted from the current body's holes. If the body has no anchor, the daemon mints a uuid4 and tags it through the bridge. Then it sends `POST /v1/commands` with a fresh `capture_id`. If the backend is unreachable, it queues the command in the outbox and returns `pending: true`. A queued command replays only under the sign-in that queued it. |
 | `POST /overlay/undo` | `ActionResult`. Sends an `undo` command. |
 | `POST /overlay/issue` `{"issue_id", "action", "token"}` | `ActionResult`. Runs one issue action; see the reconcile rules below. |
 | `GET /overlay/bom` | `{"project": ProjectOut, "lines": [BomLine]}` |

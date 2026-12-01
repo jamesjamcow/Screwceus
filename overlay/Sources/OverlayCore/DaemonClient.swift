@@ -154,8 +154,9 @@ public struct DaemonClient: Sendable {
         try await send("POST", "/overlay/ask-claude", body: TextRequest(text: text), timeout: Timeout.askClaude)
     }
 
-    public func commit(text: String, intent: JSONValue) async throws -> ActionResult {
-        try await send("POST", "/overlay/commit", body: CommitRequest(text: text, intent: intent), timeout: Timeout.commit)
+    public func commit(text: String, intent: JSONValue, anchor: String? = nil) async throws -> ActionResult {
+        try await send("POST", "/overlay/commit", body: CommitRequest(text: text, intent: intent, anchor: anchor),
+                       timeout: Timeout.commit)
     }
 
     public func undo() async throws -> ActionResult {
