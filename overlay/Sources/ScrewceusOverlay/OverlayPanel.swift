@@ -57,8 +57,7 @@ final class OverlayPanel: NSPanel {
 }
 
 enum OverlayLayout {
-    static let width: CGFloat = 460
-    static let cornerRadius: CGFloat = 14
+    static let width: CGFloat = 600
 }
 
 /// Owns the panel: show/hide, sizing to the SwiftUI content, and remembering
@@ -73,12 +72,8 @@ final class OverlayPanelController: NSObject, NSWindowDelegate {
         self.model = model
         super.init()
 
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.maskImage = Self.roundedMask(radius: OverlayLayout.cornerRadius)
-
+        // The SwiftUI content draws its own opaque rounded surface and border, so
+        // the window stays clear and its shadow follows that shape.
         let root = OverlayRootView(model: model) { [weak self] size in
             self?.fit(to: size)
         }
@@ -86,10 +81,8 @@ final class OverlayPanelController: NSObject, NSWindowDelegate {
         hosting.sizingOptions = []
         hosting.translatesAutoresizingMaskIntoConstraints = true
         hosting.autoresizingMask = [.width, .height]
-        hosting.frame = background.bounds
-        background.addSubview(hosting)
 
-        panel.contentView = background
+        panel.contentView = hosting
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.hide() }
         panel.commandKeyHandler = { [weak self] key in
@@ -103,34 +96,82 @@ final class OverlayPanelController: NSObject, NSWindowDelegate {
         model.hidePanel = { [weak self] in self?.hide() }
     }
 
-    var isVisible: Bool { panel.isVisible }
+    var isVisible: Bool { panel.isVisible && !isHiding }
 
     /// Double-⌘: hide when the overlay has focus; otherwise bring it up (or back
     /// into focus after the user clicked into Fusion).
     func toggle() {
-        if panel.isVisible && panel.isKeyWindow { hide() } else { show() }
+        if isVisible && panel.isKeyWindow { hide() } else { show() }
     }
 
     func show() {
+        let wasVisible = panel.isVisible && !isHiding
+        isHiding = false
         if !panel.isVisible { position() }
         panel.orderFrontRegardless()
         panel.makeKey() // key without activating: Fusion stays the active app
+        if !wasVisible { fade(to: 1, from: panel.isVisible ? panel.alphaValue : 0) }
         model.didShow()
     }
 
     func hide() {
-        guard panel.isVisible else { return }
+        guard panel.isVisible, !isHiding else { return }
         saveOrigin()
-        panel.orderOut(nil)
         model.didHide()
+        isHiding = true
+        fade(to: 0) { [weak self] in
+            guard let self, self.isHiding else { return } // shown again mid-fade
+            self.isHiding = false
+            self.panel.orderOut(nil)
+            self.panel.alphaValue = 1
+        }
+    }
+
+    /// True while the hide fade runs; show() cancels it.
+    private var isHiding = false
+
+    /// Short fades in and out, as quiet as Wispr's bar. Instant with Reduce Motion.
+    private func fade(to alpha: CGFloat, from start: CGFloat? = nil, completion: (@MainActor () -> Void)? = nil) {
+        if let start { panel.alphaValue = start }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            panel.alphaValue = alpha
+            completion?()
+            return
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = alpha > 0 ? 0.14 : 0.1
+            context.timingFunction = CAMediaTimingFunction(name: alpha > 0 ? .easeOut : .easeIn)
+            panel.animator().alphaValue = alpha
+        }, completionHandler: {
+            MainActor.assumeIsolated { completion?() }
+        })
     }
 
     // MARK: Sizing and position
 
     /// Resizes to the content, keeping the top edge fixed so the panel grows
-    /// downward when sections expand.
+    /// downward when sections expand. Growing applies at once, so the content
+    /// can animate into the space. Shrinking waits for the content's animation to
+    /// finish, so it isn't clipped mid-animation.
     private func fit(to size: CGSize) {
         let height = ceil(max(size.height, 40))
+        shrinkTask?.cancel()
+        shrinkTask = nil
+        if height < panel.frame.height - 0.5, panel.isVisible,
+           !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            shrinkTask = Task { [weak self] in
+                try? await Task.sleep(for: Theme.shrinkDelay)
+                guard !Task.isCancelled else { return }
+                self?.resize(height: height)
+            }
+        } else {
+            resize(height: height)
+        }
+    }
+
+    private var shrinkTask: Task<Void, Never>?
+
+    private func resize(height: CGFloat) {
         var frame = panel.frame
         guard abs(frame.height - height) > 0.5 || abs(frame.width - OverlayLayout.width) > 0.5 else { return }
         let top = frame.maxY
@@ -166,17 +207,5 @@ final class OverlayPanelController: NSObject, NSWindowDelegate {
     private static func parsePoint(_ text: String) -> NSPoint? {
         let parts = text.split(separator: ",").compactMap { Double($0) }
         return parts.count == 2 ? NSPoint(x: parts[0], y: parts[1]) : nil
-    }
-
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let edge = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
     }
 }
