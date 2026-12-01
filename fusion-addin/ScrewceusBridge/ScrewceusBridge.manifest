@@ -1,0 +1,13 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "",
+  "author": "Screwceus",
+  "description": {
+    "": "Screwceus bridge: serves the current selection and body facts to the local Screwceus daemon on 127.0.0.1:47821."
+  },
+  "version": "0.1.0",
+  "runOnStartup": true,
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}
