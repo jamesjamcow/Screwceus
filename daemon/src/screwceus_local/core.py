@@ -577,8 +577,8 @@ class Core:
         if action == "fresh":
             tagged = await self.bridge.tag(facts.token, new_anchor)
             return f"{tagged.label} now has its own empty fastener list"
-        # copy: create the tracked row first. If tagging then fails, the next complete scan marks the
-        # new row missing and offers to relink it to this same body, so nothing is lost.
+        # copy: create the tracked row first; it starts `missing` and turns live once a reconcile sees its
+        # anchor in CAD. If tagging fails, the row stays missing and never counts toward totals.
         to = {**facts.body_in(), "anchor": new_anchor}
         await self.backend.copy_body(doc_ref(doc), anchor, to)
         tagged = await self.bridge.tag(facts.token, new_anchor)
