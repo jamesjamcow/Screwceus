@@ -191,7 +191,7 @@ ActionResult = {"ok": bool, "message": "Left motor bracket: +3 M3×12 screw", "p
 | `GET /overlay/context?cached=1` | `OverlayContext`. With `cached=1`, returns the last context for the active document instantly when one exists. Otherwise it reads the bridge, reconciles (throttled to once every 3 s, plus on hints) and queries the backend. When the backend is offline, it falls back to the last cached document state. |
 | `POST /overlay/preview` `{"text"}` | `Preview`. Grammar parse, then `resolve_quantities` and `check` against the selected body's holes. Never calls Claude, and is safe to call on every keystroke. |
 | `POST /overlay/ask-claude` `{"text"}` | `Preview` from `claude -p`, with source `claude`. Runs only when explicitly requested. |
-| `POST /overlay/commit` `{"text", "intent"}` | `ActionResult`. Re-reads the selection, which must be exactly one non-external body in a saved document. If the body has no anchor, the daemon mints a uuid4 and tags it through the bridge. Then it sends `POST /v1/commands` with a fresh `capture_id`. If the backend is unreachable, it queues the command in the outbox and returns `pending: true`. |
+| `POST /overlay/commit` `{"text", "intent"}` | `ActionResult`. Re-reads the selection, which must be exactly one non-external body in a saved document, and refuses a body whose anchor another body shares (resolve the `duplicate` issue first). Quantities the text didn't state are recounted from the current body's holes. If the body has no anchor, the daemon mints a uuid4 and tags it through the bridge. Then it sends `POST /v1/commands` with a fresh `capture_id`. If the backend is unreachable, it queues the command in the outbox and returns `pending: true`. A queued command replays only under the sign-in that queued it. The returned context skips the full scan. |
 | `POST /overlay/undo` | `ActionResult`. Sends an `undo` command. |
 | `POST /overlay/issue` `{"issue_id", "action", "token"}` | `ActionResult`. Runs one issue action; see the reconcile rules below. |
 | `GET /overlay/bom` | `{"project": ProjectOut, "lines": [BomLine]}` |
@@ -212,8 +212,12 @@ The daemon runs the bridge `scan`, then sends one body per anchor to `/v1/reconc
   - `fresh` leaves the new body with no fasteners.
 
 **`similar`.** An untagged body matches a `live` tracked body that has lines, and is not already a `missing` candidate.
-- Actions: `copy` (tag the body with a fresh anchor, then copy from the tracked body) and `dismiss`.
+- Actions: `copy` (copy from the tracked body under a fresh anchor, then tag the body with it) and `dismiss`.
 - At most 5 of these are shown.
+
+**Copy order.** `copy` creates the backend row first and tags the body second. A tag that fails after the row exists leaves a row with no body; the next complete scan marks it `missing` and offers to relink it to the same body. The reverse order would leave a tagged body with no row, which no issue can recover.
+
+**Relink guard.** `relink` runs only against a fresh, complete scan of the same document in which the old anchor is absent and the candidate is still untagged.
 
 Dismissed issue ids are kept in daemon memory.
 

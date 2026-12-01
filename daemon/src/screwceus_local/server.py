@@ -32,7 +32,7 @@ class DaemonKeyMiddleware:
                 if scope["type"] == "websocket":
                     await send({"type": "websocket.close", "code": 1008})
                     return
-                await JSONResponse({"error": "unauthorized"}, status_code=401)(scope, receive, send)
+                await JSONResponse({"detail": "unauthorized"}, status_code=401)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
@@ -77,7 +77,7 @@ def create_app(core: Core, daemon_key: str) -> FastAPI:
 
     @app.exception_handler(CoreError)
     async def _core_error(_: Request, exc: CoreError) -> JSONResponse:
-        return JSONResponse({"error": exc.message}, status_code=exc.status)
+        return JSONResponse({"detail": exc.message}, status_code=exc.status)
 
     @app.get("/healthz")
     async def healthz() -> dict:

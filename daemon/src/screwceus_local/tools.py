@@ -134,7 +134,8 @@ class HttpOps:
                 raise ToolError("screwceus-local isn't running; start it with `screwceus-local serve`") from exc
         if response.status_code >= 400:
             try:
-                error = response.json().get("error", response.text)
+                body = response.json()
+                error = body.get("detail") or body.get("error") or response.text
             except ValueError:
                 error = response.text
             raise ToolError(str(error))

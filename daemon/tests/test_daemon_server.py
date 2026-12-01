@@ -39,7 +39,7 @@ async def test_key_required_except_healthz(core):
         assert (await client.get("/healthz")).json() == {"ok": True}
         assert (await client.get("/overlay/context")).status_code == 401
         bad = await client.get("/overlay/context", headers={"X-Daemon-Key": "nope"})
-        assert bad.status_code == 401 and bad.json() == {"error": "unauthorized"}
+        assert bad.status_code == 401 and bad.json() == {"detail": "unauthorized"}
         assert (await client.post("/mcp", json={})).status_code == 401
         ok = await client.get("/overlay/context", headers={"X-Daemon-Key": KEY})
         assert ok.status_code == 200 and "access-control-allow-origin" not in ok.headers

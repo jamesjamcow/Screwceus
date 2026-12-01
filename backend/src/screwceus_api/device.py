@@ -76,9 +76,17 @@ def approve(session: Session, ctx: Context, user_code: str) -> dict[str, object]
         if (row.approved_user_id, row.approved_org_id) != (ctx.user_id, ctx.organization_id):
             raise DeviceError(409, "this code was already approved by someone else")
         return {"ok": True, "client_name": row.client_name}
-    row.approved_user_id, row.approved_org_id, row.approved_at = ctx.user_id, ctx.organization_id, utcnow()
-    session.add(row)
+    # Claim atomically: of two concurrent approvals only one may win, and the loser must see who did.
+    claimed = session.execute(
+        update(DeviceCode)
+        .where(DeviceCode.id == row.id, DeviceCode.approved_at.is_(None))  # type: ignore[union-attr]
+        .values(approved_user_id=ctx.user_id, approved_org_id=ctx.organization_id, approved_at=utcnow())
+    )
     session.commit()
+    if claimed.rowcount == 0:
+        session.refresh(row)
+        if (row.approved_user_id, row.approved_org_id) != (ctx.user_id, ctx.organization_id):
+            raise DeviceError(409, "this code was already approved by someone else")
     return {"ok": True, "client_name": row.client_name}
 
 

@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 from . import paths
 
@@ -17,7 +18,12 @@ KEYCHAIN_ACCOUNT = "api-token"
 
 
 class TokenStore:
-    """Reads are cached in memory; the Keychain lookup costs a subprocess."""
+    """Reads are cached for a short while; the Keychain lookup costs a subprocess.
+
+    The cache expires so a `screwceus-local login` run in another process reaches a running daemon.
+    """
+
+    REFRESH_S = 30.0
 
     def __init__(self, use_keychain: bool | None = None) -> None:
         if use_keychain is None:
@@ -29,11 +35,12 @@ class TokenStore:
         self.use_keychain = use_keychain
         self._cached: str | None = None
         self._loaded = False
+        self._read_at = 0.0
 
     def get(self) -> str | None:
-        if not self._loaded:
+        if not self._loaded or time.monotonic() - self._read_at > self.REFRESH_S:
             self._cached = self._read()
-            self._loaded = True
+            self._loaded, self._read_at = True, time.monotonic()
         return self._cached
 
     def set(self, token: str) -> None:

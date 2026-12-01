@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import math
 import time
@@ -17,7 +18,16 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from pydantic import ValidationError
-from screwceus_fasteners import UndoOp, describe, is_complete, parse, resolve_quantities
+from screwceus_fasteners import (
+    AddOp,
+    ItemQty,
+    UndoOp,
+    describe,
+    fitting_hole_count,
+    is_complete,
+    parse,
+    resolve_quantities,
+)
 
 from . import claude as claude_mod
 from .backend import BackendClient, BackendError, BackendOffline, BackendUnauthenticated
@@ -43,6 +53,25 @@ RECONCILE_INTERVAL_S = 3.0
 RETRY_INTERVAL_S = 10.0
 CLIENT_NAME = "screwceus-local"
 NOT_SIGNED_IN = "Sign in first: run `screwceus-local login`"
+
+
+ACCOUNT_KEY = "_account"  # outbox-only field: which sign-in queued the command; never sent
+
+
+def rebind_implicit_quantities(text: str, intent, holes: list) -> Any:
+    """Recount quantities the user didn't say ("add m3x12") against the body selected at commit.
+
+    The preview filled them from whatever body was selected while typing; the selection may have changed.
+    """
+    spoken = parse(text).intent
+    if not (isinstance(intent, AddOp) and isinstance(spoken, AddOp) and len(spoken.items) == len(intent.items)):
+        return intent
+    items = [
+        ItemQty(spec=item.spec, quantity=fitting_hole_count(item.spec, holes) or 1)
+        if said.quantity is None else item
+        for item, said in zip(intent.items, spoken.items, strict=True)
+    ]
+    return AddOp(items=items)
 
 
 class CoreError(Exception):
@@ -158,19 +187,19 @@ class Core:
 
     # ---- context ----
 
-    async def context(self, cached: bool = False) -> OverlayContext:
+    async def context(self, cached: bool = False, reconcile: bool = True) -> OverlayContext:
         if cached:
             state = self._docs.get(self._active_key) if self._active_key else None
             if state and state.context:
                 service = state.context.service.model_copy(update={"pending_writes": self.outbox.pending_count()})
                 return state.context.model_copy(update={"service": service})
         async with self._context_lock:
-            return await self._build_context()
+            return await self._build_context(reconcile)
 
     def _status_now(self) -> str:
         return "unauthenticated" if not self.tokens.get() else self._backend_status
 
-    async def _build_context(self) -> OverlayContext:
+    async def _build_context(self, reconcile: bool = True) -> OverlayContext:
         service = Service(pending_writes=self.outbox.pending_count(), backend=self._status_now())
         try:
             selection = await self.bridge.selection()
@@ -189,7 +218,8 @@ class Core:
         key = doc_key(doc)
         self._active_key = key
         state = self._docs.setdefault(key, DocState())
-        await self._maybe_reconcile(doc, state)
+        if reconcile:
+            await self._maybe_reconcile(doc, state)
         if doc.document_id:
             await self._refresh_backend(doc, state)
         service.backend = self._status_now()
@@ -257,6 +287,23 @@ class Core:
         state.project, state.bodies = project, bodies
         state.bom = [BomTotal(spec_key=b["spec_key"], label=b["label"], total=b["total"]) for b in bom.get("lines", [])]
 
+    def _account(self) -> str:
+        token = self.tokens.get() or ""
+        return hashlib.sha256(token.encode()).hexdigest()[:16]
+
+    def _patch_scan(self, doc: DocumentInfo, tagged) -> None:
+        """Apply a tag we just wrote to the cached scan, so issues don't treat the body as untagged."""
+        state = self._docs.get(doc_key(doc))
+        if not state or not state.scan:
+            return
+        bodies = [
+            tagged if b.token == tagged.token
+            else b.model_copy(update={"anchor": None}) if b.anchor == tagged.anchor
+            else b
+            for b in state.scan.bodies
+        ]
+        state.scan = state.scan.model_copy(update={"bodies": bodies})
+
     def _cached_holes(self) -> list:
         state = self._docs.get(self._active_key) if self._active_key else None
         body = state.context.selection.body if state and state.context else None
@@ -308,7 +355,17 @@ class Core:
             if body.external:
                 return await self._fail("That body is in a referenced design")
 
+            state = self._docs.setdefault(doc_key(doc), DocState())
+            if body.anchor:
+                await self._maybe_reconcile(doc, state)
+                sharing = [b for b in (state.scan.bodies if state.scan else []) if b.anchor == body.anchor]
+                if len(sharing) > 1:
+                    return await self._fail(
+                        "Another body shares this fastener list. Choose Copy or Start empty under Issues first"
+                    )
+
             holes = list(body.fingerprint.holes)
+            parsed = rebind_implicit_quantities(text, parsed, holes)
             parsed, _ = resolve_quantities(parsed, holes)
             if not is_complete(parsed):
                 return await self._fail("Say how many, e.g. 'add 3 m3x12 screws'")
@@ -318,7 +375,7 @@ class Core:
                     body = await self.bridge.tag(body.token, str(uuid.uuid4()))
                 except (FusionUnavailable, BridgeError) as exc:
                     return await self._fail(f"Couldn't tag the body: {exc}")
-                self._hint = True  # the cached scan still shows this body untagged; rescan on next context
+                self._patch_scan(doc, body)
 
             payload = {
                 "capture_id": str(uuid.uuid4()),
@@ -373,14 +430,15 @@ class Core:
             except BackendError as exc:
                 return await self._fail(f"Screwceus rejected that: {exc.detail}")
         if queue:
-            self.outbox.add(payload)
+            self.outbox.add({**payload, ACCOUNT_KEY: self._account()})
             message = f"{summary} (offline, will sync)"
-            return ActionResult(ok=True, message=message, pending=True, context=await self.context())
+            return ActionResult(ok=True, message=message, pending=True, context=await self.context(reconcile=False))
         if result.status == "noop":
             message = "Nothing to undo"
         else:
             message = result.summary or summary
-        return ActionResult(ok=True, message=message, context=await self.context())
+        # No full scan here: it can take seconds on a big design and the caller is waiting on a commit.
+        return ActionResult(ok=True, message=message, context=await self.context(reconcile=False))
 
     async def flush_outbox(self) -> int:
         """Retry queued commands in order with their original capture_id. Returns how many were sent."""
@@ -388,6 +446,10 @@ class Core:
         async with self._flush_lock:
             for payload in self.outbox.pending():
                 capture_id = payload["capture_id"]
+                account = payload.pop(ACCOUNT_KEY, None)
+                if account is not None and account != self._account():
+                    self.outbox.rejected(capture_id, "queued under a different sign-in")
+                    continue
                 try:
                     await self.backend.command(payload)
                 except BackendOffline as exc:
@@ -412,8 +474,8 @@ class Core:
         while True:
             await asyncio.sleep(self.retry_interval)
             try:
-                if self.outbox.pending_count():
-                    await self.flush_outbox()
+                if self.outbox.pending_count() and await self.flush_outbox():
+                    await self._background_refresh()  # replayed writes can revive bodies; reconcile now
             except Exception:
                 log.exception("outbox retry failed")
 
@@ -452,6 +514,8 @@ class Core:
                 return await self._fail(NOT_SIGNED_IN)
             except BackendError as exc:
                 return await self._fail(f"Screwceus rejected that: {exc.detail}")
+            except CoreError as exc:
+                return await self._fail(exc.message)
             if choice.action == "dismiss":
                 self.dismissed.add(issue_id)
             self._hint = True
@@ -464,6 +528,14 @@ class Core:
             row = await self.backend.retire(anchor)
             return f"Retired {row.label}"
         if action == "relink":
+            scan = await self.bridge.scan()
+            if not scan.complete or scan.document is None or doc_key(scan.document) != doc_key(doc):
+                raise CoreError("Fusion is mid-edit or on another design; try again", 409)
+            if any(b.anchor == anchor for b in scan.bodies):
+                raise CoreError("The original body is back; nothing to relink", 409)
+            candidate = next((b for b in scan.bodies if b.token == facts.token), None)
+            if candidate is None or candidate.anchor is not None:
+                raise CoreError("That body changed; refresh and try again", 409)
             tagged = await self.bridge.tag(facts.token, anchor)
             return f"Relinked to {tagged.label}"
         new_anchor = str(uuid.uuid4())
@@ -480,6 +552,7 @@ class Core:
     # ---- reads, login, hints ----
 
     async def bom(self) -> dict:
+        await self.context()  # reconcile first so deleted bodies don't count (throttled; never raises)
         try:
             doc = (await self.bridge.selection()).document
         except FusionUnavailable:
@@ -517,6 +590,9 @@ class Core:
         )
         if token:
             self.tokens.set(token)
+            self._docs.clear()  # cached bodies, issues and totals belong to the previous sign-in
+            self._active_key = None
+            self.dismissed.clear()
             self._backend_status = "ok"
             self._hint = True
             await self.flush_outbox()

@@ -106,9 +106,9 @@ async def test_commit_tags_untagged_body_then_posts(make_core):
     assert payload["text"] == "add 3 m3x12"
 
 
-async def test_commit_rescans_after_tagging(make_core):
-    # The scan cached by the previous context shows the body untagged; without a rescan the
-    # freshly tagged body would show up as "similar" to its own fastener list.
+async def test_commit_marks_new_tag_in_cached_scan_without_rescanning(make_core):
+    # The scan cached by the previous context shows the body untagged. The commit must not pay for a
+    # full rescan, but issues must not treat the freshly tagged body as untagged either.
     bridge = FakeBridge([facts("t1")])
     bridge.selected = ["t1"]
     core = make_core(bridge, FakeBackend())
@@ -116,7 +116,44 @@ async def test_commit_rescans_after_tagging(make_core):
     result = await core.commit("add 3 m3x12", ADD3)
     assert result.ok
     tag_at = max(i for i, c in enumerate(bridge.calls) if c.startswith("tag:"))
-    assert "scan" in bridge.calls[tag_at:]
+    assert "scan" not in bridge.calls[tag_at:]
+    [state] = core._docs.values()
+    assert state.scan.bodies[0].anchor == bridge.bodies["t1"].anchor
+
+
+async def test_commit_refuses_body_sharing_an_anchor(make_core):
+    bridge = FakeBridge([facts("t1", "a1", name="Body1"), facts("t2", "a1", name="Body2")])
+    bridge.selected = ["t2"]
+    backend = FakeBackend([tracked("a1", [line(M3X12, 4)])])
+    core = make_core(bridge, backend)
+    result = await core.commit("set m3x12 to 2", None)
+    assert not result.ok and "shares this fastener list" in result.message
+    assert backend.commands == []
+
+
+async def test_commit_recounts_unspoken_quantity_for_current_selection(make_core):
+    bridge = FakeBridge([facts("t1", "a1")])  # 4 holes of 3.4 mm
+    bridge.selected = ["t1"]
+    core = make_core(bridge, FakeBackend([tracked("a1")]))
+    stale = {"op": "add", "items": [{"spec": {"kind": "screw", "thread": "M3", "length_mm": 12}, "quantity": 2}]}
+    assert (await core.commit("add m3x12", stale)).ok  # preview filled 2 from a previously selected body
+    assert core.backend.commands[-1]["intent"]["items"][0]["quantity"] == 4
+    assert (await core.commit("add 2 m3x12", stale)).ok  # a spoken quantity is kept
+    assert core.backend.commands[-1]["intent"]["items"][0]["quantity"] == 2
+
+
+async def test_queued_command_from_another_sign_in_is_not_replayed(make_core):
+    bridge = FakeBridge([facts("t1", "a1")])
+    bridge.selected = ["t1"]
+    backend = FakeBackend([tracked("a1")])
+    tokens = FakeTokens("scw_pat_old")
+    core = make_core(bridge, backend, tokens)
+    backend.offline = True
+    assert (await core.commit("add 3 m3x12", ADD3)).pending
+    tokens.set("scw_pat_new")
+    backend.offline = False
+    assert await core.flush_outbox() == 0
+    assert backend.commands == [] and core.outbox.pending_count() == 0
 
 
 async def test_commit_keeps_existing_anchor_and_fills_quantity_from_holes(make_core):
@@ -285,6 +322,27 @@ async def test_issue_errors(make_core):
     ctx = await core.context()
     assert not (await core.issue("missing:nope", "retire", None)).ok
     assert not (await core.issue(ctx.issues[0].id, "relink", "u1")).ok
+
+
+async def test_relink_refused_when_original_is_back(make_core, clock):
+    bridge = FakeBridge([facts("cand", component="Bracket (1)")])
+    backend = FakeBackend([tracked("old", [line(M3X12, 4)], status="missing")])
+    core = make_core(bridge, backend)
+    [issue] = (await core.context()).issues
+    bridge.bodies["orig"] = facts("orig", "old")  # e.g. the delete was undone in Fusion
+    result = await core.issue(issue.id, "relink", "cand")
+    assert not result.ok and "back" in result.message
+    assert bridge.bodies["orig"].anchor == "old" and bridge.bodies["cand"].anchor is None
+
+
+async def test_bom_reconciles_first(make_core, clock):
+    bridge = FakeBridge([])
+    backend = FakeBackend([tracked("a1", [line(M3X12, 4)])])
+    core = make_core(bridge, backend)
+    await core.context()
+    clock.now += 3.1
+    await core.bom()
+    assert backend.bodies["a1"].status == "missing"  # the body is gone from CAD, so it no longer counts
 
 
 # ---- bom, login ----
