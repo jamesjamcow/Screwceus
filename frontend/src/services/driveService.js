@@ -46,6 +46,14 @@ export async function createPart(token, part) {
   return response.data;
 }
 
+export async function createProjectPartName(token, projectId, payload) {
+  const response = await api.post(`/v1/projects/${projectId}/part-names`, payload, {
+    headers: authHeaders(token),
+  });
+
+  return response.data;
+}
+
 export async function listTeams(token) {
   const response = await api.get("/v1/teams/", {
     headers: authHeaders(token),

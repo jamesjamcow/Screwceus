@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 
 import HomeSidebar from "../home/HomeSidebar";
-import { NavIcon } from "../home/HomeIcons";
 import { useDeleteTeam, useWorkspaceHome } from "../../hooks/useDrive";
 import ProjectMiniNav from "./ProjectMiniNav";
 
@@ -52,10 +51,9 @@ export default function ProjectWorkspaceShell({ project }) {
       />
 
       <main className="linear-main min-w-0 min-h-screen bg-[var(--linear-bg)] project-workspace__main h-screen min-h-0 flex flex-col overflow-hidden [@media_(max-width:720px)]:h-auto [@media_(max-width:720px)]:min-h-screen [@media_(max-width:720px)]:overflow-visible">
-        <header className="project-workspace__header min-h-[118px] flex-none pt-[22px] pr-[32px] pb-0 pl-[32px] border-b border-b-[var(--linear-border-soft)] [@media_(max-width:720px)]:sticky [@media_(max-width:720px)]:top-0 [@media_(max-width:720px)]:z-[20] [@media_(max-width:720px)]:px-[18px] [@media_(max-width:720px)]:pt-[18px]">
-          <div className="project-workspace__identity h-[38px] flex items-center gap-[10px] min-w-0 text-[#75777c] text-[14px] [&_button]:h-[32px] [&_button]:inline-flex [&_button]:items-center [&_button]:gap-[8px] [&_button]:py-0 [&_button]:px-[10px] [&_button]:border-0 [&_button]:rounded-[5px] [&_button]:text-[#8d8f94] [&_button]:bg-transparent [&_button]:cursor-pointer [&_button:hover]:text-[#e7e7e9] [&_button:hover]:bg-[#202124] [&_button_svg]:w-[15px] [&_button_svg]:h-[15px]">
+        <header className="project-workspace__header min-h-[154px] flex-none pt-[24px] pr-[32px] pb-0 pl-[32px] border-b border-b-[var(--linear-border-soft)] [@media_(max-width:720px)]:sticky [@media_(max-width:720px)]:top-0 [@media_(max-width:720px)]:z-[20] [@media_(max-width:720px)]:px-[18px] [@media_(max-width:720px)]:pt-[18px] [@media_(max-width:720px)]:min-h-[142px]">
+          <div className="project-workspace__identity h-[40px] flex items-center gap-[10px] min-w-0 text-[#75777c] text-[18px] [&_button]:h-[34px] [&_button]:inline-flex [&_button]:items-center [&_button]:py-0 [&_button]:px-[8px] [&_button]:border-0 [&_button]:rounded-[5px] [&_button]:text-[#8d8f94] [&_button]:bg-transparent [&_button]:cursor-pointer [&_button:hover]:text-[#e7e7e9] [&_button:hover]:bg-[#202124] [@media_(max-width:720px)]:text-[16px]">
             <button type="button" onClick={() => navigate(projectsPath)}>
-              <NavIcon type="projects" />
               <span>Projects</span>
             </button>
             <span className="project-workspace__separator text-[#414349]">/</span>

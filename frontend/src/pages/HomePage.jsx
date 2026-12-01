@@ -99,6 +99,7 @@ export default function HomePage() {
   const isTeamCreation = activeView === "create-team";
   const isInventory = activeView === "inventory" || activeView === "team-inventory";
   const isProjects = activeView === "projects" || activeView === "team-projects";
+  const isIssues = activeView === "issues";
   const isTeamIssues = activeView === "team-issues";
 
   return (
@@ -113,7 +114,7 @@ export default function HomePage() {
       />
 
       <main className="linear-main min-w-0 min-h-screen bg-[var(--linear-bg)]">
-        {!isTeamOverview && !isTeamCreation && !isInventory && !isProjects && !isTeamIssues ? (
+        {!isTeamOverview && !isTeamCreation && !isInventory && !isProjects && !isIssues && !isTeamIssues ? (
           <header className="linear-main__header h-[61px] flex items-center justify-between pt-[9px] pr-[28px] pb-0 pl-[19px] border-b border-b-[var(--linear-border-soft)] [&_h1]:mt-[1px] [&_h1]:mr-0 [&_h1]:mb-0 [&_h1]:ml-0 [&_h1]:text-[#e2e2e4] [&_h1]:text-[14px] [&_h1]:font-[600] [&_h1]:tracking-[-0.01em] [@media_(max-width:720px)]:pt-0">
             <div>
               <span className="linear-main__workspace hidden text-[var(--linear-faint)] text-[10px] uppercase tracking-[.08em] [@media_(max-width:720px)]:block">{organization?.name}</span>
@@ -191,10 +192,24 @@ function ViewContent({ view, currentTeam, projects, folders, parts, user, onSele
   }
 
   if (view === "issues") {
-    return <EmptyPanel icon="issues" title="No issues assigned" copy="Issues assigned to you in this organization will appear here." />;
+    return <WorkspaceIssuesView />;
   }
 
   return <EmptyPanel icon="more" title="Workspace tools" copy="Additional organization settings and workflows will live here." />;
+}
+
+function WorkspaceIssuesView() {
+  return (
+    <div className="workspace-issues-view [&_*]:box-border [&_*::before]:box-border [&_*::after]:box-border [&_button]:cursor-pointer [&_select]:cursor-pointer [&_svg]:block [&_svg]:fill-none [&_svg]:stroke-current p-0 text-[var(--issues-text)] bg-transparent [&_.issues-database]:mt-0 [@media_(max-width:620px)]:min-h-0 [@media_(max-width:620px)]:p-0 [@media_(max-width:620px)]:[&_.issues-database]:min-h-0 [@media_(max-width:620px)]:[&_.issues-database]:pt-[20px] [@media_(max-width:620px)]:[&_.issues-database]:pr-[14px] [@media_(max-width:620px)]:[&_.issues-database]:pb-[40px] [@media_(max-width:620px)]:[&_.issues-database]:pl-[14px]">
+      <IssuesDatabase
+        initialIssues={EMPTY_ITEMS}
+        title="All issues"
+        canCreate={false}
+        emptyTitle="No issues assigned"
+        emptyCopy="Issues assigned to you in this organization will appear here."
+      />
+    </div>
+  );
 }
 
 function TeamIssuesView({ currentTeam }) {

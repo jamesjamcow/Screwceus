@@ -131,7 +131,7 @@ export default function HomeSidebar({
         </section>
 
         <section className="linear-nav-section [&+.linear-nav-section]:mt-[27px] [@media_(max-width:720px)]:[&+.linear-nav-section]:mt-0 linear-teams-section [@media_(max-width:720px)]:col-span-full">
-          <div className="linear-section-label flex items-center gap-[4px] min-h-[30px] py-0 px-[8px] rounded-[6px] text-[#77797e] text-[14px] bg-transparent linear-teams-heading [&:hover]:text-[#ededee] [&:hover]:bg-[var(--linear-nav-hover)] [&:focus-within]:text-[#ededee] [&:focus-within]:bg-[var(--linear-nav-hover)]">
+          <div className="linear-section-label flex items-center gap-[4px] min-h-[30px] py-0 px-[8px] rounded-[6px] text-[#77797e] text-[14px] bg-transparent linear-teams-heading">
             <span>Your teams</span>
             <button
               type="button"

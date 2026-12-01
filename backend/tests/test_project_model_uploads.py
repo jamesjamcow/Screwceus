@@ -11,8 +11,8 @@ from app.core.security import OrganizationContext
 from app.db import base  # noqa: F401
 from app.db.session import get_session
 from app.models.part import Part
+from app.models.part_name import PartName, PartNameItem
 from app.models.project_file import ProjectFile
-from app.models.project_part import ProjectPart
 from app.models.team import Team, TeamMembership
 from app.models.user import User
 from app.services.uploadthing import UploadThingFile
@@ -193,10 +193,11 @@ def test_project_part_labels_persist_model_points(monkeypatch):
     assert updated.json()["point"] == [0.2, 0.4, 0.6]
 
     with Session(engine) as session:
-        link = session.exec(select(ProjectPart).where(ProjectPart.id == created_payload["id"])).one()
-        assert link.project_file_id == project_id
-        assert link.part_id == part_id
-        assert link.point == [0.2, 0.4, 0.6]
+        item = session.exec(select(PartNameItem).where(PartNameItem.id == created_payload["id"])).one()
+        part_name = session.exec(select(PartName).where(PartName.id == item.part_name_id)).one()
+        assert part_name.project_file_id == project_id
+        assert item.part_id == part_id
+        assert part_name.point == [0.2, 0.4, 0.6]
 
 
 def test_upload_project_cover_stores_uploadthing_link(monkeypatch):

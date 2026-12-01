@@ -1,20 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { Arrow as KonvaArrow, Image as KonvaImage, Layer, Line, Stage } from "react-konva";
 import { useLocation, useParams } from "react-router-dom";
 
-import PartCard from "../components/parts/PartCard";
 import {
   getCreatePartErrorMessage,
-  getProjectPartErrorMessage,
-  useAddProjectPart,
-  useCreatePart,
+  useCreateProjectPartName,
 } from "../hooks/useDrive";
-import { PART_FIELDS, PART_FORM_DEFAULT_VALUES, partFormSchema } from "../lib/partSchema";
+import { PART_TYPE_OPTIONS } from "../lib/partSchema";
 
 const FIELD_CLASS =
   "h-10 w-full rounded-[4px] border bg-[#efefef] px-3 text-[1.55rem] text-[#141414] focus:outline-none md:text-[1.12rem]";
+
+const ENTRY_FORM_DEFAULT_VALUES = {
+  name: "",
+  notes: "",
+};
+
+const entryFormSchema = z.object({
+  name: z.string().trim().min(1, "Enter a name."),
+  notes: z.string().trim(),
+});
+
+const DEFAULT_DRAFT_ITEM = {
+  type: "",
+  dimensionA: "",
+  dimensionB: "",
+  quantityNeeded: "1",
+};
 
 const DRAW_STROKE = {
   color: "#1e75c9",
@@ -35,8 +50,7 @@ const ARROW_STROKE = {
 export default function NewEntryPage() {
   const location = useLocation();
   const { projectId } = useParams();
-  const createPartMutation = useCreatePart();
-  const addProjectPartMutation = useAddProjectPart(projectId);
+  const createPartNameMutation = useCreateProjectPartName(projectId);
 
   const documentSource = useMemo(() => {
     const state = location.state ?? {};
@@ -54,29 +68,85 @@ export default function NewEntryPage() {
     };
   }, [location.state]);
   const [submittedEntry, setSubmittedEntry] = useState(null);
+  const [items, setItems] = useState([]);
+  const [draftItem, setDraftItem] = useState(DEFAULT_DRAFT_ITEM);
+  const [isAddingItem, setIsAddingItem] = useState(false);
+  const [itemError, setItemError] = useState("");
 
   const {
     register,
-    control,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm({
-    resolver: zodResolver(partFormSchema),
-    defaultValues: PART_FORM_DEFAULT_VALUES,
+    resolver: zodResolver(entryFormSchema),
+    defaultValues: ENTRY_FORM_DEFAULT_VALUES,
   });
-  const isSaving = isSubmitting || createPartMutation.isPending || addProjectPartMutation.isPending;
-  const apiError = createPartMutation.error
-    ? getCreatePartErrorMessage(createPartMutation.error)
-    : addProjectPartMutation.error
-      ? getProjectPartErrorMessage(addProjectPartMutation.error)
-      : "";
+  const isSaving = isSubmitting || createPartNameMutation.isPending;
+  const apiError = createPartNameMutation.error
+    ? getCreatePartErrorMessage(createPartNameMutation.error)
+    : "";
+
+  const handleDraftChange = (field, value) => {
+    setDraftItem((current) => ({ ...current, [field]: value }));
+    setItemError("");
+  };
+
+  const addDraftItem = () => {
+    const normalizedQuantity = Number(draftItem.quantityNeeded);
+    if (!draftItem.type) {
+      setItemError("Choose a type.");
+      return;
+    }
+    if (!draftItem.dimensionA.trim() || !draftItem.dimensionB.trim()) {
+      setItemError("Enter both dimensions.");
+      return;
+    }
+    if (!Number.isInteger(normalizedQuantity) || normalizedQuantity < 1) {
+      setItemError("Quantity must be at least 1.");
+      return;
+    }
+
+    setItems((current) => [
+      ...current,
+      {
+        id: window.crypto?.randomUUID?.() ?? `${Date.now()}-${current.length}`,
+        type: draftItem.type,
+        dimensionA: draftItem.dimensionA.trim(),
+        dimensionB: draftItem.dimensionB.trim(),
+        quantityNeeded: normalizedQuantity,
+      },
+    ]);
+    setDraftItem(DEFAULT_DRAFT_ITEM);
+    setIsAddingItem(true);
+    setItemError("");
+  };
+
+  const removeItem = (itemId) => {
+    setItems((current) => current.filter((item) => item.id !== itemId));
+  };
 
   const handleValidSubmit = async (values) => {
     setSubmittedEntry(null);
+    if (!items.length) {
+      setItemError("Add at least one part.");
+      setIsAddingItem(true);
+      return;
+    }
+
     try {
-      const createdPart = await createPartMutation.mutateAsync(values);
-      await addProjectPartMutation.mutateAsync({ partId: createdPart.id });
-      setSubmittedEntry(createdPart);
+      const createdEntry = await createPartNameMutation.mutateAsync({
+        name: values.name,
+        notes: values.notes,
+        items: items.map((item) => ({
+          type: item.type,
+          quantity_needed: item.quantityNeeded,
+          dimensions: {
+            side_a: item.dimensionA,
+            side_b: item.dimensionB,
+          },
+        })),
+      });
+      setSubmittedEntry(createdEntry);
     } catch {
       // Mutation errors are rendered below the form.
     }
@@ -104,52 +174,118 @@ export default function NewEntryPage() {
             </p>
 
             <form className="mt-4 space-y-4 md:mt-6" onSubmit={handleSubmit(handleValidSubmit)} noValidate>
-              {PART_FIELDS.map((field) => {
-                const error = errors[field.name]?.message;
+              <Field label="Name" error={errors.name?.message}>
+                <input
+                  type="text"
+                  {...register("name")}
+                  placeholder="Drive screw"
+                  aria-invalid={Boolean(errors.name)}
+                  className={fieldClassName(Boolean(errors.name))}
+                />
+              </Field>
 
-                if (field.input === "select") {
-                  return (
-                    <SelectField
-                      key={field.name}
-                      name={field.name}
-                      label={field.label}
-                      control={control}
-                      error={error}
-                      options={field.options}
-                    />
-                  );
-                }
+              <div className="grid gap-[10px]">
+                <div className="flex items-center justify-between gap-[12px]">
+                  <span className="text-[2rem] leading-none md:text-[1.35rem]">Parts</span>
+                  <button
+                    type="button"
+                    className="project-page__button min-h-[30px] py-0 px-[11px] border border-[#35363b] rounded-[6px] text-[#c7c7ca] bg-[#1a1b1e] text-[12px] cursor-pointer [&:hover]:border-[#47494f] [&:hover]:text-[#fff] [&:hover]:bg-[#222327]"
+                    onClick={() => {
+                      setIsAddingItem(true);
+                      setItemError("");
+                    }}
+                  >
+                    Add
+                  </button>
+                </div>
 
-                if (field.input === "json" || field.input === "textarea") {
-                  return (
-                    <Field key={field.name} label={field.label} error={error}>
-                      <textarea
-                        {...register(field.name)}
-                        rows={field.input === "json" ? 6 : 4}
-                        placeholder={field.placeholder}
-                        spellCheck={field.input !== "json"}
-                        aria-invalid={Boolean(error)}
-                        className={textAreaClassName(Boolean(error), field.input === "json")}
+                {isAddingItem ? (
+                  <div className="grid gap-[9px] rounded-[6px] border border-[#303136] bg-[#141518] p-[10px]">
+                    <select
+                      value={draftItem.type}
+                      aria-label="Part type"
+                      className={fieldClassName(Boolean(itemError && !draftItem.type))}
+                      onChange={(event) => handleDraftChange("type", event.target.value)}
+                    >
+                      <option value="" disabled>Select type</option>
+                      {PART_TYPE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-[8px] [@media_(max-width:620px)]:grid-cols-1">
+                      <input
+                        type="text"
+                        value={draftItem.dimensionA}
+                        placeholder="Side A"
+                        aria-label="Side A dimension"
+                        className={fieldClassName(false)}
+                        onChange={(event) => handleDraftChange("dimensionA", event.target.value)}
                       />
-                    </Field>
-                  );
-                }
+                      <input
+                        type="text"
+                        value={draftItem.dimensionB}
+                        placeholder="Side B"
+                        aria-label="Side B dimension"
+                        className={fieldClassName(false)}
+                        onChange={(event) => handleDraftChange("dimensionB", event.target.value)}
+                      />
+                    </div>
+                    <div className="flex items-center gap-[8px]">
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={draftItem.quantityNeeded}
+                        aria-label="Quantity needed"
+                        className={`${fieldClassName(false)} max-w-[120px]`}
+                        onChange={(event) => handleDraftChange("quantityNeeded", event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="project-page__button min-h-[32px] py-0 px-[13px] border border-[#6c72cf] rounded-[6px] text-[#fff] bg-[#5964c7] text-[12px] cursor-pointer [&:hover]:border-[#7e84dc] [&:hover]:bg-[#6570d2]"
+                        onClick={addDraftItem}
+                      >
+                        Enter
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
-                return (
-                  <Field key={field.name} label={field.label} error={error}>
-                    <input
-                      type="text"
-                      {...register(field.name)}
-                      placeholder={field.placeholder}
-                      aria-invalid={Boolean(error)}
-                      className={fieldClassName(Boolean(error))}
-                    />
-                  </Field>
-                );
-              })}
+                {items.length ? (
+                  <div className="grid gap-[7px]">
+                    {items.map((item) => (
+                      <div key={item.id} className="flex items-center justify-between gap-[10px] rounded-[6px] border border-[#303136] bg-[#151619] px-[10px] py-[8px] text-[12px] text-[#d6d6d8]">
+                        <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {labelType(item.type)} · {item.dimensionA} x {item.dimensionB} · Qty {item.quantityNeeded}
+                        </span>
+                        <button
+                          type="button"
+                          className="border-0 bg-transparent p-0 text-[11px] text-[#8f93df] cursor-pointer hover:text-[#c4c8ff]"
+                          onClick={() => removeItem(item.id)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <span className="min-h-5 text-sm text-[#9d3434]">{itemError}</span>
+              </div>
+
+              <Field label="Notes" error={errors.notes?.message}>
+                <textarea
+                  {...register("notes")}
+                  rows={4}
+                  placeholder="Assembly notes or handling instructions."
+                  spellCheck
+                  aria-invalid={Boolean(errors.notes)}
+                  className={textAreaClassName(Boolean(errors.notes))}
+                />
+              </Field>
 
               <div className="flex items-center justify-between gap-4 pt-2">
-                <p className="text-sm text-[#54504a]">Validated against the shared part schema.</p>
+                <p className="text-sm text-[#54504a]">Creates one shared name with linked part entries.</p>
                 <button
                   type="submit"
                   disabled={isSaving}
@@ -163,9 +299,16 @@ export default function NewEntryPage() {
             {apiError ? <p role="alert" className="project-page__error mt-[12px] mr-0 mb-0 ml-0 text-[#df8f96] text-[12px] text-center mt-4">{apiError}</p> : null}
 
             {submittedEntry ? (
-              <section className="mt-5">
-                <h2 className="font-semibold">Saved part</h2>
-                <PartCard part={submittedEntry} className="mt-2 border-[#c6c1b8] bg-[#e6e6e6]" />
+              <section className="mt-5 rounded-[7px] border border-[#303136] bg-[#151619] p-[12px]">
+                <h2 className="m-0 text-[13px] font-semibold text-[#eeeeef]">Saved entry</h2>
+                <p className="mt-[5px] text-[12px] text-[#a9aaaf]">{submittedEntry.name}</p>
+                <div className="mt-[10px] grid gap-[6px]">
+                  {submittedEntry.items.map((item) => (
+                    <span key={item.id} className="text-[11px] text-[#81838a]">
+                      {labelType(item.part.type)} · {formatDimensions(item.part.dimensions)} · Qty {item.quantity_needed}
+                    </span>
+                  ))}
+                </div>
               </section>
             ) : null}
           </article>
@@ -352,33 +495,6 @@ function SketchCanvas({ documentSource }) {
   );
 }
 
-function SelectField({ name, label, control, error, options }) {
-  return (
-    <Field label={label} error={error}>
-      <Controller
-        name={name}
-        control={control}
-        render={({ field }) => (
-          <select
-            {...field}
-            aria-invalid={Boolean(error)}
-            className={fieldClassName(Boolean(error))}
-          >
-            <option value="" disabled>
-              Select
-            </option>
-            {options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        )}
-      />
-    </Field>
-  );
-}
-
 function ToolButton({ active, icon, onClick, children }) {
   return (
     <button
@@ -411,6 +527,19 @@ function textAreaClassName(hasError, useMonoFont = false) {
   return `w-full rounded-[4px] border bg-[#efefef] px-3 py-2 text-[1.2rem] text-[#141414] focus:outline-none md:text-[1rem] ${
     useMonoFont ? "font-mono" : ""
   } ${hasError ? "border-[#9d3434]" : "border-[#6f6d6a]"}`;
+}
+
+function labelType(value) {
+  return String(value || "Uncategorized")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+function formatDimensions(dimensions) {
+  const entries = Object.entries(dimensions ?? {});
+  if (!entries.length) return "No dimensions";
+  return entries.map(([key, value]) => `${labelType(key)} ${value}`).join(" · ");
 }
 
 function useKonvaImage(src) {

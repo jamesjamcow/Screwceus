@@ -188,23 +188,68 @@ body:has(.project-workspace) {
 }
 
 .project-overview-page__inner {
-  width: min(1320px, calc(100% - 56px));
+  min-height: 100%;
+  display: flex;
 }
 
 .project-overview-grid {
+  display: grid;
+  min-height: 100%;
   grid-template-columns: minmax(0, 1fr);
 }
 
 .project-overview-title-block input {
-  font: inherit;
+  font-family: inherit;
+}
+
+.project-overview-property-row {
+  grid-template-columns: 258px minmax(0, 1fr);
+}
+
+.project-overview-property-value {
+  color: #d8d8db;
+  font-weight: 560;
+}
+
+.project-overview-property-value strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: #d8d8db;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-overview-status-pill--slate {
+  color: #d7d9dd;
+  background: #33363d;
+}
+
+.project-overview-status-pill--blue {
+  color: #e1ecff;
+  background: #345f96;
+}
+
+.project-overview-status-pill--amber {
+  color: #ffedd0;
+  background: #70502a;
+}
+
+.project-overview-status-pill--green {
+  color: #daf5e3;
+  background: #356447;
+}
+
+.project-overview-status-pill:focus-within {
+  box-shadow: 0 0 0 3px rgba(94, 106, 210, .16);
 }
 
 .project-overview-description textarea {
-  font: inherit;
+  font-family: inherit;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-.project-overview-description textarea:focus,
 .project-overview-select:focus-within,
 .project-overview-date:focus-within,
 .project-overview-label-select:focus-within {
@@ -226,10 +271,14 @@ body:has(.project-workspace) {
   grid-template-columns: 16px minmax(0, 1fr);
 }
 
+.project-overview-date--plain {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .project-overview-label-select select,
 .project-overview-select select,
 .project-overview-date input {
-  font: inherit;
+  font-family: inherit;
 }
 
 .project-overview-label-footer button {
@@ -245,12 +294,8 @@ body:has(.project-workspace) {
 }
 
 .project-overview-save {
-  font: inherit;
+  font-family: inherit;
   transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
-}
-
-.project-assemble-page__inner {
-  width: min(1220px, calc(100% - 56px));
 }
 
 .project-assemble-grid {
@@ -872,7 +917,7 @@ body:has(.project-workspace) {
 
 .projects-new-menu a,
 .projects-new-menu button {
-  grid-template-columns: 29px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   font: inherit;
 }
 
@@ -881,19 +926,17 @@ body:has(.project-workspace) {
 }
 
 .projects-table {
-  min-width: 1320px;
+  min-width: 920px;
 }
 
 .projects-table__header,
 .projects-table__row {
   grid-template-columns:
-    minmax(510px, 1.9fr)
-    minmax(122px, .62fr)
-    minmax(118px, .58fr)
-    minmax(140px, .68fr)
-    minmax(148px, .72fr)
-    minmax(78px, .38fr)
-    minmax(128px, .62fr)
+    minmax(360px, 1.35fr)
+    minmax(140px, .62fr)
+    minmax(148px, .62fr)
+    minmax(72px, .26fr)
+    96px
     42px;
 }
 
@@ -1418,11 +1461,14 @@ body:has(.project-workspace) {
 
 .create-dialog--project .project-composer {
   overflow-y: auto;
-  padding-top: 28px !important;
+  padding-top: 44px !important;
 }
 
 .create-dialog--project .project-composer__main {
   align-self: stretch;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
 }
 
 .create-dialog--project .project-title-row {
@@ -1439,7 +1485,7 @@ body:has(.project-workspace) {
 }
 
 .create-dialog--project .project-property-bar {
-  margin-top: 4px !important;
+  margin-top: 16px !important;
   margin-bottom: 0 !important;
 }
 
@@ -1449,6 +1495,15 @@ body:has(.project-workspace) {
 
 .create-dialog--project .project-description-field textarea {
   padding-top: 12px !important;
+  padding-right: 18px !important;
+  padding-left: 18px !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.create-dialog--project .project-description-field textarea:focus {
+  border: 0 !important;
+  box-shadow: none !important;
 }
 
 .create-dialog--project .create-select-wrap,
@@ -1471,6 +1526,7 @@ body:has(.project-workspace) {
 }
 
 .create-dialog--project .project-description-field > small {
+  right: 18px !important;
   transition: opacity 120ms ease;
 }
 
@@ -1600,8 +1656,25 @@ body:has(.project-workspace) {
     right: 14px;
   }
 
+  .create-dialog--project .project-composer {
+    padding-top: 32px !important;
+  }
+
   .create-dialog--project .project-title-row {
     padding-right: 36px;
+  }
+
+  .create-dialog--project .project-property-bar {
+    margin-top: 14px !important;
+  }
+
+  .create-dialog--project .project-description-field textarea {
+    padding-right: 14px !important;
+    padding-left: 14px !important;
+  }
+
+  .create-dialog--project .project-description-field > small {
+    right: 14px !important;
   }
 }
 
@@ -1631,6 +1704,9 @@ body:has(.project-workspace) {
 .issues-page button,
 .issues-page input,
 .issues-page select,
+.workspace-issues-view button,
+.workspace-issues-view input,
+.workspace-issues-view select,
 .team-issues-view button,
 .team-issues-view input,
 .team-issues-view select {
@@ -1638,6 +1714,7 @@ body:has(.project-workspace) {
 }
 
 .issues-page svg,
+.workspace-issues-view svg,
 .team-issues-view svg {
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -1648,6 +1725,7 @@ body:has(.project-workspace) {
   width: min(100% - 40px, 1450px);
 }
 
+.workspace-issues-view,
 .team-issues-view {
   --issues-bg: #111214;
   --issues-panel: #17181a;
@@ -1660,6 +1738,7 @@ body:has(.project-workspace) {
   font-family: "Avenir Next", "IBM Plex Sans", "Segoe UI", sans-serif;
 }
 
+.workspace-issues-view .issues-database,
 .team-issues-view .issues-database {
   min-height: 100vh;
   padding: 72px clamp(24px, 2.25vw, 36px) 48px;

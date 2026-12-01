@@ -4,6 +4,7 @@ import { useAuthedApi } from "./useAuthedApi";
 import {
   addProjectPart,
   createPart,
+  createProjectPartName,
   createProjectIssue,
   createTeamIssue,
   createTeamResource,
@@ -151,9 +152,14 @@ export function useUpdateProjectPart(projectId) {
       queryClient.setQueryData(
         ["projectParts", organizationId, normalizedProjectId ?? "invalid"],
         (currentLinks) => currentLinks?.map((link) => (
-          link.id === updatedLink.id ? updatedLink : link
+          link.id === updatedLink.id
+            ? updatedLink
+            : link.part_name_id === updatedLink.part_name_id
+              ? { ...link, point: updatedLink.point, part_name: updatedLink.part_name }
+              : link
         )),
       );
+      queryClient.invalidateQueries({ queryKey: ["projectParts", organizationId, normalizedProjectId ?? "invalid"] });
     },
   });
 }
@@ -371,6 +377,21 @@ export function useCreatePart() {
   });
 }
 
+export function useCreateProjectPartName(projectId) {
+  const { authedFetch, organizationId } = useAuthedApi();
+  const queryClient = useQueryClient();
+  const normalizedProjectId = normalizeProjectId(projectId);
+
+  return useMutation({
+    mutationFn: (payload) => authedFetch((token) => createProjectPartName(token, normalizedProjectId, payload)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["parts", organizationId] });
+      queryClient.invalidateQueries({ queryKey: ["workspaceHome", organizationId] });
+      queryClient.invalidateQueries({ queryKey: ["projectParts", organizationId, normalizedProjectId ?? "invalid"] });
+    },
+  });
+}
+
 export function useCreateTeam() {
   const { authedFetch, organizationId } = useAuthedApi();
   const queryClient = useQueryClient();
@@ -459,6 +480,32 @@ export function useUpdateProject() {
           }
         : current);
       queryClient.setQueryData(["project", organizationId, String(updatedProject.id)], updatedProject);
+      queryClient.invalidateQueries({ queryKey: ["driveContents"] });
+      queryClient.invalidateQueries({ queryKey: ["workspaceHome", organizationId] });
+    },
+  });
+}
+
+export function useUploadProjectModel(projectId) {
+  const { authedFetch, organizationId } = useAuthedApi();
+  const queryClient = useQueryClient();
+  const normalizedProjectId = normalizeProjectId(projectId);
+
+  return useMutation({
+    mutationFn: (file) => authedFetch((token) => uploadProjectModel(token, {
+      projectId: normalizedProjectId,
+      file,
+    })),
+    onSuccess: (updatedProject) => {
+      queryClient.setQueryData(["project", organizationId, String(updatedProject.id)], updatedProject);
+      queryClient.setQueriesData({ queryKey: ["workspaceHome", organizationId] }, (current) => current
+        ? {
+            ...current,
+            projects: current.projects.map((project) =>
+              project.id === updatedProject.id ? updatedProject : project),
+          }
+        : current);
+      queryClient.invalidateQueries({ queryKey: ["project", organizationId, String(updatedProject.id)] });
       queryClient.invalidateQueries({ queryKey: ["driveContents"] });
       queryClient.invalidateQueries({ queryKey: ["workspaceHome", organizationId] });
     },

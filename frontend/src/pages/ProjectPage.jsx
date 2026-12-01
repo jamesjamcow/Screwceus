@@ -27,10 +27,6 @@ export default function ProjectPage() {
   const projectPartsQuery = useProjectParts(projectId);
   const projectPartLinks = projectPartsQuery.data ?? [];
 
-  const handleStartEntry = () => {
-    navigate(`/project/${targetProjectId}/new-entry`);
-  };
-
   const handlePickDocument = () => {
     setDocumentError("");
     uploadInputRef.current?.click();
@@ -62,8 +58,8 @@ export default function ProjectPage() {
           screenshotId: screenshot.id,
         },
       });
-    } catch {
-      setDocumentError("Could not store the image. Try again.");
+    } catch (error) {
+      setDocumentError(getUploadErrorMessage(error));
     } finally {
       setIsStoringDocument(false);
     }
@@ -158,7 +154,6 @@ export default function ProjectPage() {
         <section className="project-design-import pb-[36px] border-b border-b-[#202125]">
           <div className="project-page__section-heading flex items-end justify-between gap-[40px] mb-[24px] [&>div>span]:block [&>div>span]:mb-[7px] [&>div>span]:text-[#64666c] [&>div>span]:text-[10px] [&>div>span]:font-[680] [&>div>span]:tracking-[.1em] [&>div>span]:uppercase [&_h1]:m-0 [&_h1]:text-[#eeeeef] [&_h1]:text-[22px] [&_h1]:font-[560] [&_h1]:tracking-[-.035em] [&_h1]:leading-[1.05] [&_h2]:m-0 [&_h2]:text-[#eeeeef] [&_h2]:text-[22px] [&_h2]:font-[560] [&_h2]:tracking-[-.035em] [&_h2]:leading-[1.05] [&_h2]:text-[17px] [&>p]:max-w-[430px] [&>p]:m-0 [&>p]:text-[#77797e] [&>p]:text-[12px] [&>p]:leading-[1.55] [&>p]:text-right [@media_(max-width:720px)]:items-start [@media_(max-width:720px)]:flex-col [@media_(max-width:720px)]:gap-[10px] [@media_(max-width:720px)]:[&>p]:text-left">
             <div><span>Design intake</span><h1>Add a reference</h1></div>
-            <p>Paste or upload a drawing, then identify the parts that make up this project.</p>
           </div>
 
           <div className="project-design-dropzone min-h-[300px] grid place-items-center content-center gap-[22px] border border-dashed border-[#34363c] rounded-[10px] [@media_(max-width:720px)]:min-h-[260px]">
@@ -166,30 +161,22 @@ export default function ProjectPage() {
               type="button"
               onClick={handlePasteImage}
               disabled={isStoringDocument}
-              className="project-design-paste flex flex-col items-center p-[20px] border-0 text-[#d8d8da] bg-transparent cursor-pointer [&:hover_.project-design-paste__icon]:border-[#5b5f9e] [&:hover_.project-design-paste__icon]:text-[#d7d9ff] [&:hover_.project-design-paste__icon]:bg-[#24263b] [&_strong]:text-[15px] [&_strong]:font-[570] [&>span:last-child]:mt-[6px] [&>span:last-child]:text-[#6f7177] [&>span:last-child]:text-[11px]"
+              className="project-design-paste flex flex-col items-center p-[20px] border-0 text-[#d8d8da] bg-transparent cursor-pointer [&:hover_.project-design-paste__icon]:text-[#d7d9ff] [&_strong]:text-[15px] [&_strong]:font-[570] [&>span:last-child]:mt-[6px] [&>span:last-child]:text-[#6f7177] [&>span:last-child]:text-[11px]"
             >
-              <span className="project-design-paste__icon w-[52px] h-[52px] grid place-items-center mb-[15px] border border-[#393b42] rounded-[12px] text-[#a6a9dc] bg-[#1b1c21] [&_svg]:w-[28px] [&_svg]:h-[28px]"><UploadIcon /></span>
+              <span className="project-design-paste__icon w-[88px] h-[88px] grid place-items-center mb-[15px] text-[#a6a9dc] [&_svg]:w-[84px] [&_svg]:h-[84px]"><UploadIcon /></span>
               <strong>
-                {isStoringDocument ? "Storing image..." : "Paste Image"}
+                {isStoringDocument ? "Storing image..." : "Paste image from your clipboard"}
               </strong>
-              <span>Use an image from your clipboard</span>
+              <span>Paste or upload a drawing</span>
             </button>
           <div className="project-design-actions flex gap-[8px] [@media_(max-width:720px)]:flex-col">
             <button
               type="button"
               onClick={handlePickDocument}
               disabled={isStoringDocument}
-              className="project-page__button min-h-[32px] py-0 px-[13px] border border-[#35363b] rounded-[6px] text-[#c7c7ca] bg-[#1a1b1e] text-[12px] cursor-pointer [&:hover]:border-[#47494f] [&:hover]:text-[#fff] [&:hover]:bg-[#222327] [&:disabled]:opacity-[.5] [&:disabled]:cursor-not-allowed"
+              className="project-page__button min-h-[32px] py-0 px-[4px] border-0 text-[#c7c7ca] bg-transparent text-[12px] cursor-pointer [&:hover]:text-[#fff] [&:disabled]:opacity-[.5] [&:disabled]:cursor-not-allowed"
             >
               Upload document
-            </button>
-            <button
-              type="button"
-              onClick={handleStartEntry}
-              disabled={isStoringDocument}
-              className="project-page__button min-h-[32px] py-0 px-[13px] border border-[#35363b] rounded-[6px] text-[#c7c7ca] bg-[#1a1b1e] text-[12px] cursor-pointer [&:hover]:border-[#47494f] [&:hover]:text-[#fff] [&:hover]:bg-[#222327] [&:disabled]:opacity-[.5] [&:disabled]:cursor-not-allowed"
-            >
-              Start blank entry
             </button>
             <input
               ref={uploadInputRef}
@@ -288,6 +275,15 @@ function filenameForMimeType(mimeType) {
   if (mimeType === "image/webp") return "pasted-image.webp";
   if (mimeType === "image/gif") return "pasted-image.gif";
   return "pasted-image.png";
+}
+
+function getUploadErrorMessage(error) {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+
+  return "Could not store the image. Try again.";
 }
 
 function UploadIcon({ className = "" }) {

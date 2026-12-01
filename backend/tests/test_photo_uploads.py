@@ -191,6 +191,23 @@ def test_upload_photo_rejects_oversized_file(monkeypatch):
     assert response.json()["detail"] == "Image is too large"
 
 
+def test_upload_photo_reports_missing_storage_configuration(monkeypatch):
+    monkeypatch.setattr(settings, "uploadthing_token", "")
+    client, engine = _client(monkeypatch)
+
+    response = client.post(
+        "/api/v1/photos/upload",
+        files={"file": ("panel.png", b"fake-png", "image/png")},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Photo storage is not configured. Set UPLOADTHING_TOKEN on the backend."
+
+    with Session(engine) as session:
+        assert session.exec(select(Photo)).all() == []
+        assert session.exec(select(ProjectScreenshot)).all() == []
+
+
 def test_upload_photo_requires_auth(monkeypatch):
     client, _engine = _client(monkeypatch, authenticated=False)
 

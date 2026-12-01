@@ -29,3 +29,44 @@ class PartRead(BaseModel):
     notes: str
     created_at: datetime
     updated_at: datetime
+
+
+class PartNameItemCreate(BaseModel):
+    type: str = Field(min_length=1, max_length=100)
+    dimensions: dict
+    quantity_needed: int = Field(default=1, ge=1)
+
+
+class PartNameCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    notes: str = Field(default="", max_length=2000)
+    items: list[PartNameItemCreate] = Field(min_length=1)
+
+
+class PartNameItemRead(BaseModel):
+    id: int
+    part_name_id: int
+    part_id: int
+    quantity_needed: int
+    created_at: datetime
+    part: PartRead
+
+
+class PartNameSummary(BaseModel):
+    id: int
+    name: str
+    notes: str
+    point: list[float] | None = None
+
+
+class PartNameRead(BaseModel):
+    id: int
+    owner_id: str
+    organization_id: str
+    project_file_id: int | None
+    name: str
+    notes: str
+    point: list[float] | None = None
+    created_at: datetime
+    updated_at: datetime
+    items: list[PartNameItemRead]

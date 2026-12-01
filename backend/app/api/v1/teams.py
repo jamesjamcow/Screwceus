@@ -12,10 +12,10 @@ from app.core.security import (
 )
 from app.db.session import get_session
 from app.models.folder import Folder
+from app.models.part_name import PartName, PartNameItem
 from app.models.photo import Photo
 from app.models.project_file import ProjectFile
 from app.models.project_issue import ProjectIssue
-from app.models.project_part import ProjectPart
 from app.models.project_screenshot import ProjectScreenshot
 from app.models.team import Team, TeamIssue, TeamMembership, TeamResource
 from app.models.user import User
@@ -199,13 +199,21 @@ def delete_team(
         )
 
     if project_ids:
-        _delete_rows(
-            session,
-            select(ProjectPart).where(
-                ProjectPart.organization_id == context.organization_id,
-                ProjectPart.project_file_id.in_(project_ids),
-            ),
-        )
+        part_names = session.exec(
+            select(PartName).where(
+                PartName.organization_id == context.organization_id,
+                PartName.project_file_id.in_(project_ids),
+            )
+        ).all()
+        part_name_ids = [part_name.id for part_name in part_names]
+        if part_name_ids:
+            _delete_rows(
+                session,
+                select(PartNameItem).where(PartNameItem.part_name_id.in_(part_name_ids)),
+            )
+        for part_name in part_names:
+            session.delete(part_name)
+
         _delete_rows(
             session,
             select(ProjectIssue).where(

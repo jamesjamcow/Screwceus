@@ -46,6 +46,7 @@ export default function ProjectPartsTable({
         row.type,
         row.notes,
         row.projectNotes,
+        row.quantityNeeded ? `qty ${row.quantityNeeded}` : "",
         dimensionsText(row.dimensions),
         row.point ? formatPoint(row.point) : "",
       ].some((value) => String(value ?? "").toLocaleLowerCase().includes(normalizedQuery))
@@ -152,7 +153,7 @@ function ProjectPartsRow({ row, index, expanded, selected, selectable, showPoint
           <strong title={row.name}>{row.name}</strong>
         </span>
         <span role="cell"><i className={`inventory-type max-w-full overflow-hidden py-[3px] px-[7px] border border-[#38393d] rounded-[4px] text-[#a8a9ad] bg-[#1c1d1f] text-[9px] not-italic text-ellipsis whitespace-nowrap ${PART_TYPE_TONE_CLASSES[tone] ?? ""}`}>{labelType(row.type)}</i></span>
-        <span className="inventory-table__specs text-[#a7a8ac] text-ellipsis whitespace-nowrap" role="cell" title={dimensionsText(row.dimensions)}>{dimensionsText(row.dimensions)}</span>
+        <span className="inventory-table__specs text-[#a7a8ac] text-ellipsis whitespace-nowrap" role="cell" title={`${dimensionsText(row.dimensions)} · Qty ${row.quantityNeeded}`}>{dimensionsText(row.dimensions)} · Qty {row.quantityNeeded}</span>
         <span className="inventory-table__notes text-[#a7a8ac] text-ellipsis whitespace-nowrap text-[#b8b8ba] [&_em]:text-[#505156] [&_em]:not-italic" role="cell" title={row.notes || row.projectNotes || ""}>{row.notes || row.projectNotes || <em>No notes</em>}</span>
         <span className="inventory-table__updated text-[#a7a8ac] text-ellipsis whitespace-nowrap text-[#6e6f74] tabular-nums" role="cell">{showPoint ? (row.point ? formatPoint(row.point) : "Not set") : formatRelativeDate(row.linkedAt)}</span>
       </div>
@@ -168,6 +169,7 @@ function ProjectPartsRow({ row, index, expanded, selected, selectable, showPoint
               <div key={key}><dt>{labelType(key)}</dt><dd>{formatDimensionValue(value)}</dd></div>
             )) : <div><dt>Specifications</dt><dd>None recorded</dd></div>}
             <div><dt>Point</dt><dd>{row.point ? formatPoint(row.point) : "Not set"}</dd></div>
+            <div><dt>Quantity</dt><dd>{row.quantityNeeded}</dd></div>
           </dl>
           <div className="inventory-row-detail__notes [&>span]:text-[#606166] [&>span]:text-[9px] [&>span]:tracking-[.04em] [&>span]:uppercase [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-[#9c9da1] [&_p]:text-[11px] [&_p]:leading-[1.55] [@media_(max-width:880px)]:col-span-full [@media_(max-width:620px)]:col-auto"><span>Project notes</span><p>{row.projectNotes || row.notes || "No notes recorded."}</p></div>
         </div>
@@ -184,11 +186,12 @@ function normalizeProjectPartLink(link) {
     link,
     linkId: link.id,
     partId: part.id ?? link.part_id,
-    name: part.name || "Untitled part",
+    name: link.part_name?.name || part.name || "Untitled part",
     type: part.type || "uncategorized",
     dimensions: part.dimensions ?? {},
     notes: part.notes ?? "",
-    projectNotes: link.notes ?? "",
+    projectNotes: link.part_name?.notes ?? link.notes ?? "",
+    quantityNeeded: link.quantity_needed ?? 1,
     point: Array.isArray(link.point) ? link.point : null,
     linkedAt: link.created_at,
   };

@@ -9,10 +9,10 @@ from app.core.security import OrganizationContext, get_organization_context
 from app.db.session import get_session
 from app.models.folder import Folder
 from app.models.part import Part
+from app.models.part_name import PartName, PartNameItem
 from app.models.photo import Photo
 from app.models.project_file import ProjectFile
 from app.models.project_issue import ProjectIssue
-from app.models.project_part import ProjectPart
 from app.models.project_screenshot import ProjectScreenshot
 from app.schemas.project_file import (
     ProjectFileCreate,
@@ -27,6 +27,7 @@ from app.schemas.project_file import (
     ProjectScreenshotCreate,
     ProjectScreenshotRead,
 )
+from app.schemas.part import PartNameCreate, PartNameRead
 from app.services.uploadthing import upload_file_to_uploadthing
 from app.services.team_access import require_team_member, resolve_storage_team
 
@@ -247,10 +248,7 @@ def delete_project_file(
         select(ProjectScreenshot).where(ProjectScreenshot.project_file_id == project_id)
     ).all():
         session.delete(screenshot)
-    for link in session.exec(
-        select(ProjectPart).where(ProjectPart.project_file_id == project_id)
-    ).all():
-        session.delete(link)
+    _delete_project_part_names(project_id, session)
     for issue in session.exec(
         select(ProjectIssue).where(ProjectIssue.project_file_id == project_id)
     ).all():
@@ -430,12 +428,19 @@ def list_project_parts(
 ) -> list[dict]:
     _require_project(project_id, context, session)
     statement = (
-        select(ProjectPart, Part)
-        .join(Part, ProjectPart.part_id == Part.id)
-        .where(ProjectPart.project_file_id == project_id)
-        .order_by(ProjectPart.created_at)
+        select(PartNameItem, PartName, Part)
+        .join(PartName, PartNameItem.part_name_id == PartName.id)
+        .join(Part, PartNameItem.part_id == Part.id)
+        .where(
+            PartName.project_file_id == project_id,
+            PartName.organization_id == context.organization_id,
+        )
+        .order_by(PartName.created_at, PartNameItem.created_at)
     )
-    return [_project_part_payload(link, part) for link, part in session.exec(statement)]
+    return [
+        _part_name_item_project_payload(item, part_name, part)
+        for item, part_name, part in session.exec(statement)
+    ]
 
 
 @router.post(
@@ -456,26 +461,95 @@ def add_part_to_project(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Part not found")
 
     existing = session.exec(
-        select(ProjectPart).where(
-            ProjectPart.project_file_id == project_id,
-            ProjectPart.part_id == payload.part_id,
+        select(PartNameItem)
+        .join(PartName, PartNameItem.part_name_id == PartName.id)
+        .where(
+            PartName.project_file_id == project_id,
+            PartName.organization_id == context.organization_id,
+            PartNameItem.part_id == payload.part_id,
         )
     ).first()
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Part already linked to this project")
 
-    link = ProjectPart(
+    part_name = PartName(
         project_file_id=project_id,
-        part_id=payload.part_id,
         owner_id=context.user_id,
         organization_id=context.organization_id,
+        name=part.name,
+        notes=payload.notes,
         point=payload.point,
+    )
+    session.add(part_name)
+    session.flush()
+    item = PartNameItem(
+        part_name_id=part_name.id,
+        part_id=payload.part_id,
+        quantity_needed=1,
+    )
+    session.add(item)
+    session.commit()
+    session.refresh(part_name)
+    session.refresh(item)
+    return _part_name_item_project_payload(item, part_name, part)
+
+
+@router.post(
+    "/{project_id}/part-names",
+    response_model=PartNameRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_project_part_name(
+    project_id: int,
+    payload: PartNameCreate,
+    context: OrganizationContext = Depends(get_organization_context),
+    session: Session = Depends(get_session),
+) -> dict:
+    _require_project(project_id, context, session)
+
+    for item in payload.items:
+        _validate_part_type(item.type, context.organization_id, session)
+
+    part_name = PartName(
+        owner_id=context.user_id,
+        organization_id=context.organization_id,
+        project_file_id=project_id,
+        name=payload.name,
         notes=payload.notes,
     )
-    session.add(link)
+    session.add(part_name)
+    session.flush()
+
+    created_items = []
+    for item in payload.items:
+        part = Part(
+            owner_id=context.user_id,
+            organization_id=context.organization_id,
+            name=payload.name,
+            type=item.type,
+            dimensions=item.dimensions,
+            notes="",
+        )
+        session.add(part)
+        session.flush()
+
+        part_name_item = PartNameItem(
+            part_name_id=part_name.id,
+            part_id=part.id,
+            quantity_needed=item.quantity_needed,
+        )
+        session.add(part_name_item)
+
+        session.flush()
+        created_items.append((part_name_item, part))
+
     session.commit()
-    session.refresh(link)
-    return _project_part_payload(link, part)
+    session.refresh(part_name)
+    for part_name_item, part in created_items:
+        session.refresh(part_name_item)
+        session.refresh(part)
+
+    return _part_name_payload(part_name, created_items)
 
 
 @router.patch("/{project_id}/parts/{link_id}", response_model=ProjectPartRead)
@@ -487,25 +561,24 @@ def update_project_part(
     session: Session = Depends(get_session),
 ) -> dict:
     _require_project(project_id, context, session)
-    link = session.get(ProjectPart, link_id)
-    if (
-        not link
-        or link.project_file_id != project_id
-        or link.organization_id != context.organization_id
-    ):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project-part link not found")
+    item, part_name, part = _require_project_part_name_item(
+        link_id,
+        project_id,
+        context.organization_id,
+        session,
+    )
 
     update_data = payload.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(link, key, value)
+    if "point" in update_data:
+        part_name.point = update_data["point"]
+    if "notes" in update_data:
+        part_name.notes = update_data["notes"] or ""
+    part_name.updated_at = datetime.utcnow()
 
-    session.add(link)
+    session.add(part_name)
     session.commit()
-    session.refresh(link)
-    part = session.get(Part, link.part_id)
-    if not part or part.organization_id != context.organization_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Part not found")
-    return _project_part_payload(link, part)
+    session.refresh(part_name)
+    return _part_name_item_project_payload(item, part_name, part)
 
 
 @router.delete("/{project_id}/parts/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -516,14 +589,21 @@ def remove_part_from_project(
     session: Session = Depends(get_session),
 ) -> None:
     _require_project(project_id, context, session)
-    link = session.get(ProjectPart, link_id)
-    if (
-        not link
-        or link.project_file_id != project_id
-        or link.organization_id != context.organization_id
-    ):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project-part link not found")
-    session.delete(link)
+    item, part_name, _part = _require_project_part_name_item(
+        link_id,
+        project_id,
+        context.organization_id,
+        session,
+    )
+    session.delete(item)
+    remaining_items = session.exec(
+        select(PartNameItem).where(
+            PartNameItem.part_name_id == part_name.id,
+            PartNameItem.id != item.id,
+        )
+    ).first()
+    if not remaining_items:
+        session.delete(part_name)
     session.commit()
 
 
@@ -544,18 +624,103 @@ def _require_project(
     return project
 
 
-def _project_part_payload(link: ProjectPart, part: Part) -> dict:
+def _part_name_item_project_payload(item: PartNameItem, part_name: PartName, part: Part) -> dict:
     return {
-        "id": link.id,
-        "project_file_id": link.project_file_id,
-        "part_id": link.part_id,
-        "owner_id": link.owner_id,
-        "organization_id": link.organization_id,
-        "point": link.point,
-        "notes": link.notes,
-        "created_at": link.created_at,
+        "id": item.id,
+        "project_file_id": part_name.project_file_id,
+        "part_id": item.part_id,
+        "part_name_id": part_name.id,
+        "owner_id": part_name.owner_id,
+        "organization_id": part_name.organization_id,
+        "point": part_name.point,
+        "notes": "",
+        "quantity_needed": item.quantity_needed,
+        "created_at": item.created_at,
         "part": part,
+        "part_name": {
+            "id": part_name.id,
+            "name": part_name.name,
+            "notes": part_name.notes,
+            "point": part_name.point,
+        },
     }
+
+
+def _part_name_payload(part_name: PartName, items: list[tuple[PartNameItem, Part]]) -> dict:
+    return {
+        "id": part_name.id,
+        "owner_id": part_name.owner_id,
+        "organization_id": part_name.organization_id,
+        "project_file_id": part_name.project_file_id,
+        "name": part_name.name,
+        "notes": part_name.notes,
+        "point": part_name.point,
+        "created_at": part_name.created_at,
+        "updated_at": part_name.updated_at,
+        "items": [
+            {
+                "id": item.id,
+                "part_name_id": item.part_name_id,
+                "part_id": item.part_id,
+                "quantity_needed": item.quantity_needed,
+                "created_at": item.created_at,
+                "part": part,
+            }
+            for item, part in items
+        ],
+    }
+
+
+def _validate_part_type(part_type: str, organization_id: str, session: Session) -> None:
+    from app.models.custom_part_type import CustomPartType
+    from app.models.part import BASE_PART_TYPES
+
+    if part_type in BASE_PART_TYPES:
+        return
+    custom = session.exec(
+        select(CustomPartType).where(
+            CustomPartType.organization_id == organization_id,
+            CustomPartType.value == part_type,
+        )
+    ).first()
+    if not custom:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown part type: {part_type}",
+        )
+
+
+def _require_project_part_name_item(
+    item_id: int,
+    project_id: int,
+    organization_id: str,
+    session: Session,
+) -> tuple[PartNameItem, PartName, Part]:
+    result = session.exec(
+        select(PartNameItem, PartName, Part)
+        .join(PartName, PartNameItem.part_name_id == PartName.id)
+        .join(Part, PartNameItem.part_id == Part.id)
+        .where(
+            PartNameItem.id == item_id,
+            PartName.project_file_id == project_id,
+            PartName.organization_id == organization_id,
+        )
+    ).first()
+    if not result:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project part not found")
+    return result
+
+
+def _delete_project_part_names(project_id: int, session: Session) -> None:
+    part_names = session.exec(
+        select(PartName).where(PartName.project_file_id == project_id)
+    ).all()
+    for part_name in part_names:
+        for item in session.exec(
+            select(PartNameItem).where(PartNameItem.part_name_id == part_name.id)
+        ).all():
+            session.delete(item)
+        session.delete(part_name)
 
 
 def _require_project_team(

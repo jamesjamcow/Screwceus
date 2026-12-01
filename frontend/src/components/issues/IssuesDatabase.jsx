@@ -47,6 +47,9 @@ export default function IssuesDatabase({
   onRetry,
   onCreateIssue,
   onUpdateIssue,
+  canCreate = true,
+  emptyTitle = "No issues yet",
+  emptyCopy = "Create an issue to start tracking work.",
 }) {
   const [localIssues, setLocalIssues] = useState(() => initialIssues);
   const [isComposing, setIsComposing] = useState(false);
@@ -143,10 +146,12 @@ export default function IssuesDatabase({
           <ToolbarIconButton label="Search issues" icon="search" />
           <ToolbarIconButton label="View options" icon="sliders" />
 
-          <button className="linear-new-button projects-new-button flex items-center h-[28px] gap-[6px] border rounded-[5px] text-[12px] py-0 pr-[6px] pl-[10px] cursor-pointer ml-[5px] font-[590] [&_svg]:w-[14px] [&_svg]:h-[14px]" type="button" onClick={() => openComposer()}>
-            <span>New</span>
-            <NavIcon type="plus" />
-          </button>
+          {canCreate ? (
+            <button className="linear-new-button projects-new-button flex items-center h-[28px] gap-[6px] border rounded-[5px] text-[12px] py-0 pr-[6px] pl-[10px] cursor-pointer ml-[5px] font-[590] [&_svg]:w-[14px] [&_svg]:h-[14px]" type="button" onClick={() => openComposer()}>
+              <span>New</span>
+              <NavIcon type="plus" />
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -197,11 +202,11 @@ export default function IssuesDatabase({
           {!visibleIssues.length ? (
             <div className="issues-table__empty min-h-[290px] flex flex-col items-center justify-center p-[36px] text-[#777980] text-center [&_strong]:text-[#c9c9cc] [&_strong]:text-[13px] [&_strong]:font-[580] [&_p]:mt-[6px] [&_p]:mr-0 [&_p]:mb-0 [&_p]:ml-0 [&_p]:text-[#6e7076] [&_p]:text-[11px] [&_button]:mt-[14px] [&_button]:p-0 [&_button]:border-0 [&_button]:text-[#aab0ee] [&_button]:bg-transparent [&_button]:text-[11px] [&_button]:cursor-pointer [&_button:hover]:text-[#c4c8f5]">
               <span className="issues-table__empty-icon w-[38px] h-[38px] grid place-items-center mb-[13px] border border-[#303136] rounded-[9px] text-[#a7ace7] bg-[#191a1d] [&_svg]:w-[20px] [&_svg]:h-[20px]"><NavIcon type="issues" /></span>
-              <strong>{isLoading ? "Loading issues…" : "No issues yet"}</strong>
+              <strong>{isLoading ? "Loading issues…" : emptyTitle}</strong>
               {!isLoading ? (
-                <p>Create an issue to start tracking work.</p>
+                <p>{emptyCopy}</p>
               ) : null}
-              {!isLoading ? (
+              {!isLoading && canCreate ? (
                 <button type="button" onClick={() => openComposer()}>Create your first issue</button>
               ) : null}
             </div>

@@ -98,11 +98,9 @@ export default function ProjectsTable({ folders = EMPTY_ITEMS, projects = EMPTY_
             {newMenuOpen ? (
               <div className="projects-popover absolute right-0 z-[20] border border-[#34353a] rounded-[7px] text-[#d9d9db] bg-[#1b1c1f] projects-new-menu w-[218px] p-[5px] [&_a]:w-full [&_a]:grid [&_a]:items-center [&_a]:gap-[9px] [&_a]:p-[8px] [&_a]:border-0 [&_a]:rounded-[5px] [&_a]:text-[#dcdcdf] [&_a]:bg-transparent [&_a]:text-left [&_a]:no-underline [&_a]:cursor-pointer [&_button]:w-full [&_button]:grid [&_button]:items-center [&_button]:gap-[9px] [&_button]:p-[8px] [&_button]:border-0 [&_button]:rounded-[5px] [&_button]:text-[#dcdcdf] [&_button]:bg-transparent [&_button]:text-left [&_button]:no-underline [&_button]:cursor-pointer [&_a:hover]:bg-[#28292d] [&_button:hover]:bg-[#28292d] [&_strong]:block [&_small]:block [&_strong]:text-[12px] [&_strong]:font-[570] [&_small]:mt-[2px] [&_small]:text-[#74767c] [&_small]:text-[10px]" id="project-new-menu">
                 <button type="button" onClick={() => { setNewMenuOpen(false); onCreateProject(); }}>
-                  <span className="projects-new-menu__icon w-[27px] h-[27px] grid place-items-center text-[#d2ad71] [&_svg]:w-[15px] [&_svg]:h-[15px] projects-new-menu__icon--project text-[#aeb3ef]"><NavIcon type="projects" /></span>
                   <span><strong>New project</strong><small>Create an empty project</small></span>
                 </button>
                 <button type="button" onClick={() => { setNewMenuOpen(false); onCreateFolder(); }}>
-                  <span className="projects-new-menu__icon w-[27px] h-[27px] grid place-items-center text-[#d2ad71] [&_svg]:w-[15px] [&_svg]:h-[15px]"><FolderIcon /></span>
                   <span><strong>New folder</strong><small>Group related projects</small></span>
                 </button>
               </div>
@@ -113,10 +111,8 @@ export default function ProjectsTable({ folders = EMPTY_ITEMS, projects = EMPTY_
 
       <div className="projects-table-scroll overflow-x-auto rounded-[7px]">
         <div className="projects-table min-w-[1062px]" aria-label="All projects">
-          <div className="projects-table__header grid items-center h-[35px] text-[#777980] bg-[#141517] select-none [&>span]:min-w-0 [&>span]:flex [&>span]:items-center [&>span]:gap-[7px] [&>span]:py-0 [&>span]:px-[11px] [&>span]:text-[11px] [&>span]:font-[400] [&_.is-numeric]:text-right [&_.is-numeric]:tabular-nums">
+          <div className="projects-table__header grid items-center h-[35px] text-[#777980] bg-[#141517] select-none [&>span]:min-w-0 [&>span]:flex [&>span]:items-center [&>span]:gap-[7px] [&>span]:py-0 [&>span]:px-[11px] [&>span]:text-[12px] [&>span]:font-[500] [&_.is-numeric]:text-right [&_.is-numeric]:tabular-nums">
             <span>Name</span>
-            <span>Health</span>
-            <span>Priority</span>
             <span>Lead</span>
             <span>Target date</span>
             <span className="projects-table__issues">Issues</span>
@@ -202,8 +198,6 @@ function FolderRow({ folder, depth, expanded, itemCount, onToggle, onDelete }) {
           <strong>{folder.name}</strong>
           <small>{itemCount}</small>
         </span>
-        <span className="projects-table__muted text-[#65676d]">Folder</span>
-        <span className="projects-table__muted text-[#65676d]" />
         <span className="projects-table__muted text-[#65676d]" />
         <span className="projects-table__muted text-[#65676d]" />
         <span className="projects-table__muted text-[#65676d] is-numeric" />
@@ -231,8 +225,6 @@ function ProjectRow({ project, depth, onMove, onDelete }) {
           </span>
           <strong>{project.name}</strong>
         </span>
-        <span className="projects-table__health flex items-center gap-[7px] whitespace-nowrap [&_i]:w-[14px] [&_i]:h-[14px] [&_i]:border [&_i]:border-dashed [&_i]:border-[#4e5056] [&_i]:rounded-full"><i />No updates</span>
-        <span className="projects-table__muted text-[#65676d]">—</span>
         <span className="projects-table__lead flex items-center gap-[7px] whitespace-nowrap [&>span]:w-[17px] [&>span]:h-[17px] [&>span]:grid [&>span]:place-items-center [&>span]:border [&>span]:border-dashed [&>span]:border-[#55575d] [&>span]:rounded-full [&>span]:text-[#66686e] [&>span]:text-[9px]"><span>?</span>No lead</span>
         <span className="projects-table__target flex items-center gap-[7px] whitespace-nowrap [&_svg]:w-[15px] [&_svg]:h-[15px] [&_svg]:text-[#6f7177]"><NavIcon type="calendar" />{formatDueDate(project.due_date)}</span>
         <span className="projects-table__issues is-numeric">0</span>

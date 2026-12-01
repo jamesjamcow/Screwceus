@@ -25,8 +25,8 @@ async def upload_file_to_uploadthing(
     api_key = _resolve_uploadthing_api_key()
     if not api_key:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="UploadThing is not configured",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Photo storage is not configured. Set UPLOADTHING_TOKEN on the backend.",
         )
 
     prepare_payload = {

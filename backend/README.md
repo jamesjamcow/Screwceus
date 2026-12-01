@@ -16,6 +16,12 @@ pip install -e .
 cp .env.example .env
 ```
 
+Photo, cover image, and model uploads require UploadThing storage. Create an UploadThing app and set the encoded token in `.env`:
+
+```bash
+UPLOADTHING_TOKEN=...
+```
+
 3. Run migrations:
 
 ```bash

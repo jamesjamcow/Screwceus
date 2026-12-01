@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.part import PartRead
+from app.schemas.part import PartNameSummary, PartRead
 
 
 class ProjectFileCreate(BaseModel):
@@ -108,9 +108,12 @@ class ProjectPartRead(BaseModel):
     id: int
     project_file_id: int
     part_id: int
+    part_name_id: int | None = None
     owner_id: str
     organization_id: str
     point: list[float] | None
     notes: str
+    quantity_needed: int = 1
     created_at: datetime
     part: PartRead
+    part_name: PartNameSummary | None = None
